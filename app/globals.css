@@ -169,3 +169,8 @@ header nav{margin-left:auto}
 .saring{grid-template-columns:2fr 1fr 1fr 1fr}
 @media(max-width:600px){.saring{grid-template-columns:1fr 1fr}
 }
+.dua.rata{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kat.in summary i{background:var(--in)}
+@media(max-width:760px){.dua.rata{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.kat .daftar li{grid-template-columns:auto minmax(0,1fr)}
+.kat .daftar li>:nth-child(3){grid-column:2;justify-self:start}}

@@ -1,5 +1,5 @@
 "use client";
-import { BELUM, geser, hariIni, jumlahkan, namaBulan, rp, urut, type Transaksi } from "@/lib/transaksi";
+import { BELUM, geser, hariIni, jumlahkan, kelompokkan, namaBulan, rp, urut, type Transaksi } from "@/lib/transaksi";
 import Baris from "./Baris";
 import Dompet from "./Dompet";
 import Grafik from "./Grafik";
@@ -9,9 +9,17 @@ type Props = { data: Transaksi[]; bulan: string; setBulan: (b: string) => void; 
 
 export default function Ringkasan({ data, bulan, setBulan, contoh, ubah, hapus }: Props) {
   const kini = jumlahkan(data, bulan), lalu = jumlahkan(data, geser(bulan, -1)), boncos = kini.masuk < kini.keluar;
-  const kategori = Object.entries(kini.kategori).sort((a, b) => b[1] - a[1]);
-  const sumber = Object.entries(kini.sumber).sort((a, b) => Number(a[0] === BELUM) - Number(b[0] === BELUM) || b[1] - a[1]), teratas = sumber.find(([k]) => k !== BELUM);
-  const isiKelompok = (cocok: (t: Transaksi) => boolean) => data.filter((t) => t.jenis === "keluar" && t.tanggal.startsWith(bulan) && cocok(t)).sort((a, b) => b.jumlah - a.jumlah);
+  /** Panel yang sama untuk masuk dan keluar, dikelompokkan per kategori, bank, atau pengirim. */
+  const panel = (jenis: "masuk" | "keluar", per: "kategori" | "sumber" | "pihak", judul: string, polos: string, kosong: string, kelas = "") => {
+    const kelompok = kelompokkan(data, bulan, jenis, per), teratas = kelompok.find((k) => k.nama !== BELUM);
+    return (
+      <div className={`panel ${kelas}`} id={`${jenis}-${per}`}>
+        <div className="judul"><h2>{teratas ? `${judul} ${teratas.nama}, ${Math.round((teratas.total / kini[jenis]) * 100)}%` : polos}</h2></div>
+        {kelompok.length > 0 && <p className="kecil petunjuk">{per === "sumber" && kelompok.some((k) => k.nama === BELUM) ? "Yang belum diisi bisa dilengkapi lewat Ubah, di kolom Bank atau dompet." : "Klik namanya buat lihat isinya."}</p>}
+        <Kelompok kunci={bulan} jenis={jenis} kelompok={kelompok} total={kini[jenis]} kosong={kosong} />
+      </div>
+    );
+  };
   const tombol = (t: Transaksi) => !contoh && <><button onClick={() => ubah(t)}>Ubah</button><button onClick={() => hapus(t)}>Hapus</button></>;
   const baru = urut(data.filter((t) => t.tanggal.startsWith(bulan))).slice(0, 5);
   const banding = (a: number, b: number) => {
@@ -41,16 +49,12 @@ export default function Ringkasan({ data, bulan, setBulan, contoh, ubah, hapus }
           <div className="judul"><h2>6 bulan ke belakang</h2><span className="kecil"><span className="kunci" />Masuk &nbsp;<span className="kunci k" />Keluar</span></div>
           <Grafik data={data} bulan={bulan} pilih={setBulan} />
         </div>
-        <div className="panel">
-          <div className="judul"><h2>{kategori.length ? `Paling boros: ${kategori[0][0]}, ${Math.round((kategori[0][1] / kini.keluar) * 100)}%` : "Pengeluaran per kategori"}</h2></div>
-          {kategori.length > 0 && <p className="kecil petunjuk">Klik kategorinya buat lihat isinya.</p>}
-          <Kelompok kunci={bulan} kelompok={kategori} total={kini.keluar} isi={(k) => isiKelompok((t) => t.kategori === k)} kosong="Belum ada duit keluar bulan ini. Aman!" />
-        </div>
+        {panel("keluar", "kategori", "Paling boros:", "Pengeluaran per kategori", "Belum ada duit keluar bulan ini. Aman!")}
       </div>
-      <div className="panel jarak">
-        <div className="judul"><h2>{teratas ? `Paling banyak dari ${teratas[0]}, ${Math.round((teratas[1] / kini.keluar) * 100)}%` : "Pengeluaran per bank dan dompet"}</h2></div>
-        {sumber.length > 0 && <p className="kecil petunjuk">{sumber.some(([k]) => k === BELUM) ? "Yang belum diisi bisa dilengkapi lewat Ubah, di kolom Bank atau dompet." : "Klik namanya buat lihat isinya."}</p>}
-        <Kelompok kunci={bulan} kelompok={sumber} total={kini.keluar} isi={(k) => isiKelompok((t) => (t.sumber || BELUM) === k)} kosong="Belum ada duit keluar bulan ini." />
+      {panel("keluar", "sumber", "Paling banyak keluar dari", "Pengeluaran per bank dan dompet", "Belum ada duit keluar bulan ini.", "jarak")}
+      <div className="dua rata">
+        {panel("masuk", "pihak", "Pemasukan terbesar:", "Pemasukan dari siapa", "Belum ada duit masuk bulan ini.")}
+        {panel("masuk", "sumber", "Paling banyak masuk ke", "Pemasukan per bank dan dompet", "Belum ada duit masuk bulan ini.")}
       </div>
       <div className="panel">
         <div className="judul"><h2>Baru aja</h2><a href="#riwayat" style={{ color: "inherit", fontWeight: 700 }}>Lihat semua</a></div>

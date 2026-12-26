@@ -41,13 +41,20 @@ export function buatId() {
 /** Kelompok untuk transaksi yang bank atau dompetnya belum diisi. */
 export const BELUM = "Belum diisi";
 
+/** Total per kategori, per bank atau dompet, atau per pihak. Terbesar dulu, yang belum diisi paling akhir. */
+export function kelompokkan(data: Transaksi[], bulan: string, jenis: Jenis, per: "kategori" | "sumber" | "pihak") {
+  const isi = new Map<string, Transaksi[]>();
+  for (const t of data) if (t.jenis === jenis && t.tanggal.startsWith(bulan)) { const k = t[per]?.trim() || BELUM; isi.set(k, [...(isi.get(k) ?? []), t]); }
+  return [...isi].map(([nama, daftar]) => ({ nama, total: daftar.reduce((n, t) => n + t.jumlah, 0), daftar: daftar.sort((a, b) => b.jumlah - a.jumlah) }))
+    .sort((a, b) => Number(a.nama === BELUM) - Number(b.nama === BELUM) || b.total - a.total);
+}
+
 /** Transfer antar dompet sendiri tidak dihitung sebagai masuk atau keluar. */
 export function jumlahkan(data: Transaksi[], bulan: string) {
-  const r = { masuk: 0, keluar: 0, kategori: {} as Record<string, number>, sumber: {} as Record<string, number> };
+  const r = { masuk: 0, keluar: 0 };
   for (const t of data) {
     if (!t.tanggal.startsWith(bulan) || t.jenis === "pindah") continue;
     r[t.jenis] += t.jumlah;
-    if (t.jenis === "keluar") { r.kategori[t.kategori] = (r.kategori[t.kategori] ?? 0) + t.jumlah; const s = t.sumber || BELUM; r.sumber[s] = (r.sumber[s] ?? 0) + t.jumlah; }
   }
   return r;
 }
