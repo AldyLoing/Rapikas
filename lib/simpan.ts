@@ -21,6 +21,11 @@ export async function simpan(t: Transaksi) {
   const { error } = await createClient().from("transaksi").upsert(t);
   if (error) throw error;
 }
+export async function simpanBanyak(daftar: Transaksi[]) {
+  if (MODE_COBA) return tulisLokal([...lokal(), ...daftar]);
+  const { error } = await createClient().from("transaksi").upsert(daftar); // satu permintaan: masuk semua atau tidak sama sekali
+  if (error) throw error;
+}
 export async function hapus(id: string) {
   if (MODE_COBA) return tulisLokal(lokal().filter((x) => x.id !== id));
   const { error } = await createClient().from("transaksi").delete().eq("id", id);

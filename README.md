@@ -34,6 +34,8 @@ Kalau hanya dipakai sendiri, matikan pendaftaran baru di pengaturan Authenticati
 | `components/` | Layar Ringkasan, Catat, Riwayat, dan login |
 | `lib/parser.ts` | Aturan membaca teks bukti transfer. Sesuaikan di sini kalau format suatu bank salah terbaca |
 | `lib/struk.ts` | Aturan membaca struk belanja: tempat, barang, pajak, cara bayar, dan tebakan kategori |
+| `lib/mutasi.ts` | Aturan membaca mutasi rekening dari PDF. Diuji dengan format Danamon |
+| `lib/pdf.ts` | Membuka PDF di browser, termasuk yang dikunci kata sandi |
 | `lib/foto.ts` | Membersihkan foto: memotong kertas, meratakan cahaya, meluruskan teks |
 | `lib/ocr.ts` | Gambar menjadi teks |
 | `lib/simpan.ts` | Baca dan tulis data, ke Supabase atau browser (mode coba) |

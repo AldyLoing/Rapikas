@@ -1,30 +1,46 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { bacaGambar } from "@/lib/ocr";
+import { bacaMutasi, type HasilMutasi } from "@/lib/mutasi";
 import type { Nominal } from "@/lib/parser";
+import { bukaPdf, PerluSandi, type IsiPdf } from "@/lib/pdf";
 import { bacaDokumen, tebakKategori } from "@/lib/struk";
 import EditorRincian from "./EditorRincian";
+import TinjauMutasi from "./TinjauMutasi";
 import { buatId, formatTanggal, hariIni, KATEGORI, kategoriLama, type Jenis, type Transaksi } from "@/lib/transaksi";
 
-type Props = { data: Transaksi[]; awal: Transaksi | null; simpan: (t: Transaksi) => Promise<boolean>; kosongkan: () => void; buka: () => void };
+type Props = { data: Transaksi[]; awal: Transaksi | null; simpan: (t: Transaksi) => Promise<boolean>; simpanBanyak: (t: Transaksi[]) => Promise<boolean>; kosongkan: () => void; buka: () => void };
 const kosong = (): Transaksi => ({ id: "", jumlah: 0, jenis: "keluar", kategori: "Lainnya", tanggal: hariIni(), pihak: "", referensi: "", catatan: "", dibuat: "" });
 
 /** Formulir transaksi. Induknya mengganti `key` untuk mengosongkan atau membuka transaksi lain. */
-export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
+export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buka }: Props) {
   const [t, setT] = useState<Transaksi>(awal ?? kosong());
   const [calon, setCalon] = useState<Nominal[]>([]), [pesan, setPesan] = useState(""), [mentah, setMentah] = useState("");
   const [gambar, setGambar] = useState(""), [status, setStatus] = useState({ teks: "", maju: 0 }), [tarik, setTarik] = useState(false), [sibuk, setSibuk] = useState(false);
+  const [mutasi, setMutasi] = useState<{ hasil: HasilMutasi; nama: string } | null>(null), [kunci, setKunci] = useState<{ berkas: File; salah: boolean } | null>(null);
   const giliran = useRef(0), yakinGanda = useRef(""), dataKini = useRef(data);
   const isi = (p: Partial<Transaksi>) => setT((l) => ({ ...l, ...p }));
   const cocokKategori = (jenis: Jenis, k?: string) => (k && KATEGORI[jenis].includes(k) ? k : KATEGORI[jenis].at(-1) ?? "Antar dompet");
   useEffect(() => { dataKini.current = data; }, [data]);
 
-  async function baca(berkas: File) {
-    const no = ++giliran.current, masih = () => no === giliran.current;
-    setT(kosong()); setCalon([]); setPesan(""); setMentah("");
-    setGambar(URL.createObjectURL(berkas));
+  async function baca(berkas: File, sandi?: string) {
+    const no = ++giliran.current, masih = () => no === giliran.current, pdf = berkas.type === "application/pdf" || /\.pdf$/i.test(berkas.name);
+    const lapor = (s: string, maju: number) => { if (masih()) setStatus({ teks: s, maju }); };
+    let isi: IsiPdf | null = null;
+    setT(kosong()); setCalon([]); setPesan(""); setMentah(""); setMutasi(null); setKunci(null);
+    setGambar(pdf ? "" : URL.createObjectURL(berkas));
     try {
-      const teks = await bacaGambar(berkas, (s, maju) => { if (masih()) setStatus({ teks: s, maju }); });
+      let teks: string[];
+      if (pdf) {
+        lapor("Membuka PDF…", 0.2);
+        isi = await bukaPdf(berkas, sandi);
+        if (!masih()) return;
+        const hasil = bacaMutasi(isi.halaman);
+        if (hasil) { setMutasi({ hasil, nama: berkas.name.replace(/\.pdf$/i, "").replace(/\d{6,}/g, "").replace(/[_\s]+/g, " ").trim() }); setStatus({ teks: "", maju: 0 }); return; }
+        const tulisan = isi.halaman.flat().map((b) => b.teks).join("\n");
+        if (tulisan.replace(/\s/g, "").length > 40) teks = [tulisan];
+        else { teks = []; for (const g of await isi.gambar()) { if (!masih()) return; teks.push((await bacaGambar(g, lapor)).join("\n")); } teks = [teks.join("\n")]; }
+      } else teks = await bacaGambar(berkas, lapor);
       if (!masih()) return;
       const d = bacaDokumen(teks);
       setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: cocokKategori(d.jenis, kategoriLama(dataKini.current, d.pihak ?? "", d.jenis) ?? d.kategori ?? tebakKategori(d.pihak ?? "")), ...(d.rincian && { rincian: d.rincian }) });
@@ -32,13 +48,15 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
       const hilang = [!d.jumlah && "jumlah", !d.tanggal && "tanggal", !d.pihak && "nama", !d.rincian && !d.referensi && "nomor referensi"].filter(Boolean);
       setPesan([d.gagal && "Transaksi ini mungkin belum berhasil. Cek statusnya.", hilang.length > 0 && `Belum terbaca: ${hilang.join(", ")}. Isi manual.`, d.tanggal && Date.now() - Date.parse(d.tanggal) > 180 * 864e5 && `Tanggalnya terbaca ${formatTanggal(d.tanggal, { day: "numeric", month: "long", year: "numeric" })}. Cek tahunnya.`, ...d.peringatan].filter(Boolean).join(" "));
       setStatus({ teks: "Selesai. Cocokin sama gambarnya, terus simpan.", maju: 1 });
-    } catch {
-      if (masih()) setStatus({ teks: "Gambarnya gagal dibaca. Coba PNG atau JPG lain, atau isi manual.", maju: 0 });
-    }
+    } catch (e) {
+      if (!masih()) return;
+      if (e instanceof PerluSandi) { setKunci({ berkas, salah: e.salah }); setStatus({ teks: "", maju: 0 }); }
+      else setStatus({ teks: `${pdf ? "PDF" : "Gambar"}-nya gagal dibaca. Coba file lain, atau isi manual.`, maju: 0 });
+    } finally { isi?.tutup(); }
   }
 
   // Gambar bisa ditempel atau dijatuhkan dari bagian mana pun
-  const terima = (daftar?: FileList | null) => { const f = [...(daftar ?? [])].find((x) => x.type.startsWith("image/")); if (f) { buka(); baca(f); } };
+  const terima = (daftar?: FileList | null) => { const f = [...(daftar ?? [])].find((x) => x.type.startsWith("image/") || x.type === "application/pdf" || /\.pdf$/i.test(x.name)); if (f) { buka(); baca(f); } };
   const terimaKini = useRef(terima);
   useEffect(() => { terimaKini.current = terima; });
   useEffect(() => {
@@ -68,6 +86,8 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
     if (!(await simpan(jadi))) { if (!t.id) setT(jadi); setSibuk(false); }
   }
 
+  if (mutasi) return <section><TinjauMutasi hasil={mutasi.hasil} namaFile={mutasi.nama} data={data} simpan={simpanBanyak} batal={() => setMutasi(null)} /></section>;
+
   return (
     <section className={awal ? "catat mengubah" : "catat"}>
       <form className="panel" onSubmit={kirim} noValidate>
@@ -90,10 +110,17 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
       </form>
       <div className="panel unggah">
         <h2>Mager ngetik? Upload aja</h2>
-        <p className="kecil">Foto struk atau pilih screenshot bukti transfer, nanti formnya keisi sendiri. Gambarnya dibaca di perangkat kamu dan nggak ikut disimpan. Cek dulu sebelum simpan, ya.</p>
-        <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar<input id="file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
+        <p className="kecil">Foto struk, pilih screenshot bukti transfer, atau upload PDF mutasi rekening. Filenya dibaca di perangkat kamu dan nggak ikut disimpan. Cek dulu sebelum simpan, ya.</p>
+        <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar atau PDF<input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
+        {kunci && (
+          <form className="kunci-pdf" onSubmit={(e) => { e.preventDefault(); baca(kunci.berkas, String(new FormData(e.currentTarget).get("sandi-pdf"))); }}>
+            <p role="alert" className="tebal">{kunci.salah ? "Kata sandinya salah. Coba lagi." : "PDF ini dikunci. Masukkan kata sandinya; hanya dipakai di perangkat ini."}</p>
+            <label>Kata sandi PDF<input name="sandi-pdf" type="password" autoComplete="off" required autoFocus /></label>
+            <button>Buka PDF</button>
+          </form>
+        )}
         <div><div id="status" role="status">{status.teks}</div>{status.teks && <progress max={1} value={status.maju} aria-label="Kemajuan" />}</div>
-        <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh atau tempel screenshot di sini"}</div>
+        <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh gambar atau PDF di sini"}</div>
         {mentah && <details><summary>Teks mentah dari OCR</summary><pre>{mentah}</pre></details>}
       </div>
     </section>

@@ -90,8 +90,8 @@ const TEBAK: [string, RegExp][] = [
   ["Kesehatan", /apot[ei]k|farma|klinik|rumah sakit|\brs\b|dokter|guardian|watsons|k-?24/i],
   ["Tagihan", /\bpln\b|listrik|pdam|pulsa|telkom|indihome|token|bpjs/i],
   ["Hiburan", /\bxxi\b|cinema|cgv|bioskop|karaoke|timezone|playstation/i],
-  ["Makanan", /\bca[ft]e\b|kafe|resto|rumah makan|\brm\b|warung|warkop|kopi|coffee|bakery|kitchen|dapur|bakso|sate|ayam|nasi|\bmie\b|pizza|burger|kfc|mcd|solaria|es teh|catering|risol/i],
-  ["Belanja", /mart\b|indomaret|alfamart|alfamidi|swalayan|super\s?market|hypermart|toko|store|mall|minimarket|grosir/i],
+  ["Makanan", /\bca[ft]e\b|kafe|resto|rumah makan|\brm\b|warung|warkop|kopi|coffee|bakery|bakmi|kitchen|dapur|bakso|sate|ayam|nasi|\bmie\b|pizza|burger|kfc|mcd|solaria|es teh|catering|risol/i],
+  ["Belanja", /mart\b|indomaret|alfamart|alfamidi|swalayan|super\s?market|hypermart|toko|store|\balfa\b|farm\b|mall|minimarket|grosir/i],
 ];
 /** Nama tempat lebih menentukan daripada barangnya: roti di minimarket tetap Belanja. */
 export function tebakKategori(tempat: string, barang: Barang[] = []) {

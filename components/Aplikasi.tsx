@@ -49,6 +49,13 @@ export default function Aplikasi() {
     tampilkan({ teks: "Sip, udah kecatat!", tombol: "Lihat ringkasan", aksi: () => { location.hash = "ringkasan"; } });
     return true;
   }
+  async function simpanBanyak(daftar: Transaksi[]) {
+    try { await gudang.simpanBanyak(daftar); } catch { belumTersimpan(); return false; }
+    const baru = [...(data ?? []), ...daftar];
+    setData(baru); setBulan(bulanAwal(daftar)); formBaru();
+    tampilkan({ teks: `Sip, ${daftar.length} transaksi kecatat!`, tombol: "Lihat ringkasan", aksi: () => { location.hash = "ringkasan"; } });
+    return true;
+  }
   async function hapus(t: Transaksi) {
     try { await gudang.hapus(t.id); } catch { return belumTersimpan(); }
     setData((d) => (d ?? []).filter((x) => x.id !== t.id));
@@ -72,7 +79,7 @@ export default function Aplikasi() {
           : <>
             <p id="info" role="status">{info}</p>
             {tab === "ringkasan" && <Ringkasan data={contoh ? dataContoh() : data} bulan={bulan} setBulan={setBulan} contoh={contoh ?? false} ubah={mulaiUbah} hapus={hapus} />}
-            <div hidden={tab !== "catat"}><Catat key={form.no} data={data} awal={form.awal} simpan={simpan} kosongkan={() => formBaru()} buka={() => { location.hash = "catat"; }} /></div>
+            <div hidden={tab !== "catat"}><Catat key={form.no} data={data} awal={form.awal} simpan={simpan} simpanBanyak={simpanBanyak} kosongkan={() => formBaru()} buka={() => { location.hash = "catat"; }} /></div>
             {tab === "riwayat" && <Riwayat data={data} ubah={mulaiUbah} hapus={hapus} />}
           </>}
       </main>
