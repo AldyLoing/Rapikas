@@ -12,6 +12,7 @@ function keAngka(s: string) {
 function labelNominal(s: string) {
   if (/biaya|admin|\bfee\b/i.test(s)) return "Biaya admin";
   if (/saldo/i.test(s)) return "Saldo";
+  if (/sub\s*-?total/i.test(s)) return "Subtotal";
   if (/total/i.test(s)) return "Total";
   if (/nominal|jumlah|amount|nilai/i.test(s)) return "Nominal";
   return null;
@@ -72,7 +73,7 @@ export function bacaBuktiTransfer(teks: string) {
   const pilih = (l: string) => nominal.find((n) => n.label === l)?.nilai;
   return {
     nominal,
-    jumlah: pilih("Total") ?? pilih("Nominal") ?? pilih("Jumlah") ?? null,
+    jumlah: pilih("Total") ?? pilih("Nominal") ?? pilih("Jumlah") ?? pilih("Subtotal") ?? null,
     tanggal: cariTanggal(teks),
     referensi: nilaiLabel(baris,
       /\b(?:(?:no(?:mor)?\.?|id|kode)\s*(?:ref(?:erensi|erence)?|transaksi|resi)\b|ref(?:erensi|erence)?\s*(?:no|id|number)?\b|RRN\b)(?:\s*(?:no|id)\b)?/i,

@@ -87,8 +87,8 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
       </form>
       <div className="panel unggah">
         <h2>Mager ngetik? Upload aja</h2>
-        <p className="kecil">Pilih screenshot bukti transfer, nanti formnya keisi sendiri. Gambarnya dibaca di perangkat kamu dan nggak ikut disimpan. Cek dulu sebelum simpan, ya.</p>
-        <div className="aksi"><label className="pilih">Pilih screenshot<input id="file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
+        <p className="kecil">Foto struk atau pilih screenshot bukti transfer, nanti formnya keisi sendiri. Gambarnya dibaca di perangkat kamu dan nggak ikut disimpan. Cek dulu sebelum simpan, ya.</p>
+        <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar<input id="file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
         <div><div id="status" role="status">{status.teks}</div>{status.teks && <progress max={1} value={status.maju} aria-label="Kemajuan" />}</div>
         <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh atau tempel screenshot di sini"}</div>
         {mentah && <details><summary>Teks mentah dari OCR</summary><pre>{mentah}</pre></details>}

@@ -24,3 +24,7 @@ test("tanggal yang tidak ada ditolak, transaksi gagal ditandai", () => {
   const d = bacaBuktiTransfer("Transaksi Gagal\nTanggal 31/02/2026\nTotal Rp10.000");
   assert.deepEqual([d.tanggal, d.gagal], [null, true]);
 });
+test("struk belanja memakai total, bukan subtotal, tunai, atau kembalian", () => {
+  const d = bacaBuktiTransfer("TOKO CONTOH\n25/12/2026 14:32\nSUBTOTAL 80.000\nPPN 8.800\nTOTAL 88.800\nTUNAI 100.000\nKEMBALI 11.200");
+  assert.deepEqual([d.jumlah, d.tanggal], [88800, "2026-12-25"]);
+});
