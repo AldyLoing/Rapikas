@@ -30,4 +30,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|ocr/|icon.svg|favicon.ico).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|ocr/|api/|icon.svg|favicon.ico).*)"] };

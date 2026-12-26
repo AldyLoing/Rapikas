@@ -1,15 +1,17 @@
 // Membaca tabel mutasi rekening dari teks PDF. Dibuat umum (tanggal, keterangan, debit, kredit, saldo) dan diuji dengan format Danamon.
-import { tebakKategori } from "./struk.ts";
+import { tebakKategori, tebakMasuk } from "./kategori.ts";
+import { cariKembar } from "./ganda.ts";
+import { bankMutasi } from "./sumber.ts";
 import type { Transaksi } from "./transaksi.ts";
 
-export type BarisPdf = { teks: string; kata: { x: number; x2: number; s: string }[] };
-export type Mutasi = { tanggal: string; jenis: "masuk" | "keluar"; jumlah: number; nama: string; kategori: string; referensi: string; asli: string };
-export type HasilMutasi = { baris: Mutasi[]; cocok: boolean | null; lewatiValas: number };
+export type BarisPdf = { y?: number; teks: string; kata: { x: number; x2: number; s: string }[] };
+export type Mutasi = { tanggal: string; jenis: "masuk" | "keluar" | "pindah"; masuk: boolean; jumlah: number; nama: string; kategori: string; referensi: string; asli: string };
+export type HasilMutasi = { baris: Mutasi[]; cocok: boolean | null; lewatiValas: number; bank: string };
 
 const BULAN: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, agu: 8, ags: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, des: 12, dec: 12 };
-const UANG = /^\(?[-+]?(?:rp\.?\s*)?\(?\d{1,3}(?:([.,])\d{3})*(?:[.,]\d{2})\)?-?$/i;
+const UANG = /^\(?[-+]?(?:rp\.?\s*)?\(?\d{1,3}(?:([.,])\d{3})*(?:[.,]\d{2})\)?-?$|^[-+]?\d{1,3}(?:[.,]\d{3})+$|^[-+]\d{1,3}$/i;
 /** Nilai dalam sen, supaya pencocokan saldo tepat. */
-const sen = (s: string) => Number(s.replace(/\D/g, "")) * (/^\(?-|\)$|-$/.test(s) ? -1 : 1);
+const sen = (s: string) => Number(s.replace(/\D/g, "")) * (/[.,]\d{2}\)?-?$/.test(s) ? 1 : 100) * (/^\(?-|\)$|-$/.test(s) ? -1 : 1);
 
 function tanggalAwal(teks: string, tahun: number): [string, string] | null {
   const iso = teks.match(/^(\d{4})-(\d\d)-(\d\d)\b/), m = iso ? null : teks.match(/^(\d{1,2})[\s\/.-]([a-z]{3,9}|\d{1,2})(?:[\s\/.-](\d{4}|\d{2})(?![\d.,]))?(?=\s|$)/i);
@@ -22,9 +24,9 @@ function tanggalAwal(teks: string, tahun: number): [string, string] | null {
 
 const NAMA: [RegExp, string, string?][] = [
   [/credit interest|bunga (?:tabungan|rekening)|^bunga\b|interest/i, "Bunga tabungan"],
-  [/tax deducted|pajak bunga|^pajak\b/i, "Pajak bunga tabungan"],
+  [/tax deducted|pajak bunga|^pajak\b/i, "Pajak bunga tabungan", "Lainnya"],
   [/^ib pmt/i, "Pembayaran internet banking", "Tagihan"],
-  [/biaya adm|admin(?:istration)? fee/i, "Biaya admin", "Tagihan"],
+  [/biaya adm|admin(?:istration)? fee|^admin (?:rekening|kartu)/i, "Biaya admin", "Tagihan"],
   [/^kpn\b.*?\b(ori|sr|sbr|st)\d+/i, "Kupon obligasi"],
 ];
 const rapikanNama = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s&/(-])\p{L}/gu, (c) => c.toUpperCase()) : s);
@@ -39,9 +41,15 @@ export function bacaMutasi(halaman: BarisPdf[][]): HasilMutasi | null {
   if (!/saldo|balance/i.test(teks) || !/debe?t|kredit|credit|mutasi|\bdb\b|\bcr\b/i.test(teks)) return null;
   const tahun = Number(teks.match(/(?:periode|period|\b[a-z]{3,9})\D{0,12}(20\d\d)/i)?.[1] ?? new Date().getFullYear());
   let kolom: { debit?: number; kredit?: number; saldo?: number } = {}, valas = false, saldo: number | null = null, terakhir: Mutasi | null = null, lewatiValas = 0, dicek = 0, beda = 0;
-  const hasil: Mutasi[] = [];
+  const hasil: Mutasi[] = []; let tunda: BarisPdf | null = null;
 
-  for (const b of semua) {
+  for (let b of semua) {
+    // BNI: tanggal, jumlah, dan jam dicetak di tiga ketinggian yang berbeda, jadi disatukan dulu
+    const awalan = tanggalAwal(b.teks, tahun), angkaSaja = b.kata.every((k) => k.s.split(/\s+/).every((s) => UANG.test(s)));
+    if (tunda && angkaSaja && Math.abs((tunda.y ?? 0) - (b.y ?? 0)) <= 14) { b = { teks: `${tunda.teks} ${b.teks}`, kata: [...tunda.kata, ...b.kata], y: b.y }; tunda = null; }
+    else if (awalan && !b.kata.some((k) => k.s.split(/\s+/).some((s) => UANG.test(s)))) { tunda = b; continue; }
+    else tunda = null;
+    b = { ...b, teks: b.teks.replace(/^\d{2}[:.]\d{2}[:.]\d{2}\s*(?:WIB|WITA|WIT)?\s*/i, "") }; if (!b.teks) continue;
     const t = tanggalAwal(b.teks, tahun), uang = b.kata.flatMap((k) => k.s.split(/\s+/).map((s) => ({ s, x2: k.x2 }))).filter((k) => UANG.test(k.s));
     if (!t || !uang.length) {
       // Judul bagian dan kepala kolom: tentukan mata uang serta letak kolomnya
@@ -70,20 +78,21 @@ export function bacaMutasi(halaman: BarisPdf[][]): HasilMutasi | null {
     if (masuk === null) masuk = sen(nilai.s) < 0 ? false : ekor ? ["CR", "K"].includes(ekor) : kolom.debit && kolom.kredit ? Math.abs(nilai.x2 - kolom.kredit) < Math.abs(nilai.x2 - kolom.debit) : false;
     if (akhir !== null) saldo = akhir;
     let asli = ket; for (const u of uang) asli = asli.replace(u.s, " "); asli = asli.replace(/\s+(DB|DR|CR)\b/i, "").replace(/\s+/g, " ").trim();
-    terakhir = { tanggal: t[0], jenis: masuk ? "masuk" : "keluar", jumlah: Math.round(mutlak / 100), nama: "", kategori: "", referensi: "", asli };
+    terakhir = { tanggal: t[0], jenis: masuk ? "masuk" : "keluar", masuk, jumlah: Math.round(mutlak / 100), nama: "", kategori: "", referensi: "", asli };
     if (terakhir.jumlah > 0) hasil.push(terakhir);
   }
   if (!hasil.length) return null;
   for (const m of hasil) {
-    const [nama, kategori] = kenaliNama(m.asli); m.nama = nama;
-    m.kategori = m.jenis === "masuk" ? "Lainnya" : kategori ?? tebakKategori(`${nama} ${m.asli}`) ?? "Lainnya";
+    const [nama, kategori] = kenaliNama(m.asli.replace(/^(?:transfer|virtual account|e-?wallet|pembayaran qris|lainnya|biaya)\s+(?=\S)/i, "").replace(/^(?:[A-Z]{3,8}\s+)?-\s+/, "")); m.nama = nama;
+    if (/top\s?up\s.*(shopee|go\s?pay|ovo|dana|linkaja)/i.test(m.asli)) { m.jenis = "pindah"; m.kategori = "Antar dompet"; continue; } // isi saldo dompet sendiri bukan pengeluaran
+    m.kategori = m.jenis === "masuk" ? tebakMasuk(m.asli) ?? "Lainnya" : kategori ?? tebakKategori(`${nama} ${m.asli}`) ?? "Lainnya";
   }
-  return { baris: hasil, cocok: dicek ? beda === 0 : null, lewatiValas };
+  return { baris: hasil, cocok: dicek ? beda === 0 : null, lewatiValas, bank: bankMutasi(teks) };
 }
 
 /** "sudah" = pasti sama, "mirip" = tanggal dan jumlahnya sama dengan catatan lain. */
 export function cekGanda(m: Mutasi, data: Transaksi[]): "sudah" | "mirip" | null {
   const ref = m.referensi.toLowerCase(), sama = data.filter((t) => t.tanggal === m.tanggal && t.jenis === m.jenis && t.jumlah === m.jumlah);
   if (ref ? data.some((t) => t.referensi.toLowerCase() === ref) : sama.some((t) => t.pihak.toLowerCase() === m.nama.toLowerCase())) return "sudah";
-  return sama.some((t) => !ref || !t.referensi) ? "mirip" : null;
+  return cariKembar(data.filter((t) => !ref || !t.referensi || !t.catatan.startsWith("Mutasi")), { ...m, id: "", pihak: m.nama, catatan: "", dibuat: "" }, 2) ? "mirip" : null;
 }

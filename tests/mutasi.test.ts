@@ -33,3 +33,14 @@ test("bukti transfer biasa bukan mutasi, transaksi lama dikenali", () => {
   assert.equal(cekGanda(a, [lama({ ...a, referensi: "", pihak: "Struk toko" })]), "mirip");
   assert.equal(cekGanda(a, []), null);
 });
+
+test("susunan BNI: tanggal, jumlah, dan jam di ketinggian berbeda; isi saldo dompet bukan pengeluaran", () => {
+  const b = (y: number, ...k: string[]): BarisPdf => ({ y, teks: k.join(" "), kata: k.map((s, i) => ({ x: i * 100, x2: i * 100 + 50, s })) });
+  const h = bacaMutasi([[b(800, "Laporan Mutasi Rekening"), b(790, "Periode: 1 - 30 November 2026"), b(700, "Tanggal & Waktu", "Rincian Transaksi", "Nominal (IDR)", "Saldo (IDR)"), b(680, "Saldo Awal", "1,000,000"),
+    b(640, "02 Nov 2026", "Transfer"), b(633, "-250,000", "750,000"), b(627, "10:55:31 WIB", "BNI - BUDI CONTOH"),
+    b(600, "04 Nov 2026", "Ewallet"), b(593, "-100,000", "650,000"), b(587, "21:59:26 WIB", "TOP UP SHOPEEPAY - 080000000000"),
+    b(560, "30 Nov 2026", "Lainnya"), b(553, "+3,409", "653,409"), b(547, "23:59:59 WIB", "Bunga"),
+    b(520, "30 Nov 2026", "Lainnya"), b(513, "-682", "652,727"), b(507, "23:59:59 WIB", "Pajak"), b(480, "PT Bank Negara Indonesia (Persero) Tbk.")]])!;
+  assert.deepEqual(h.baris.map((m) => [m.tanggal, m.jenis, m.jumlah, m.nama]), [["2026-11-02", "keluar", 250000, "Budi Contoh"], ["2026-11-04", "pindah", 100000, "Top Up Shopeepay"], ["2026-11-30", "masuk", 3409, "Bunga tabungan"], ["2026-11-30", "keluar", 682, "Pajak bunga tabungan"]]);
+  assert.deepEqual([h.cocok, h.bank], [true, "BNI"]);
+});

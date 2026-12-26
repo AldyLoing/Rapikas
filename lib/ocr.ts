@@ -1,15 +1,14 @@
 import type { Worker } from "tesseract.js";
-import { cariKertas, luruskan, pangkas, ratakanCahaya, sepertiFoto, type Citra } from "./foto";
+import type { Dokumen } from "./struk";
+import { hariIni } from "./transaksi";
+import { cariKertas, luruskan, pangkas, putar, ratakanCahaya, sepertiFoto, type Citra } from "./foto";
 
 // Gambar dibaca seluruhnya di browser. Mesin dimuat saat pertama dipakai, lalu dipakai ulang.
 type Lapor = (teks: string, kemajuan: number) => void;
-let mesin: Promise<Worker> | undefined, lapor: Lapor = () => {};
+const mesin: Partial<Record<"ind" | "eng", Promise<Worker>>> = {}; let lapor: Lapor = () => {};
 
-function siapkan() {
-  return (mesin ??= import("tesseract.js").then(({ createWorker }) => createWorker("ind", 1, {
-    workerPath: "/ocr/worker.min.js", corePath: "/ocr", langPath: "/ocr",
-    logger: (m) => { if (m.status === "recognizing text") lapor(`Membaca teks… ${Math.round(m.progress * 100)}%`, 0.3 + m.progress * 0.7); },
-  })).catch((e) => { mesin = undefined; throw e; }));
+function siapkan(bahasa: "ind" | "eng") {
+  return (mesin[bahasa] ??= import("tesseract.js").then(({ createWorker }) => createWorker(bahasa, 1, { workerPath: "/ocr/worker.min.js", corePath: "/ocr", langPath: "/ocr" })).catch((e) => { delete mesin[bahasa]; throw e; }));
 }
 
 /** Ambil sebagian gambar (dalam pecahan 0-1) sebagai abu-abu dengan lebar tertentu. */
@@ -29,11 +28,12 @@ function keKanvas({ d, w, h }: Citra) {
   return c;
 }
 
-/** Foto struk: potong kertasnya, ratakan cahaya, lalu luruskan baris teksnya. */
-function rapikanFoto(g: ImageBitmap, kecil: Citra, lebar: number) {
+/** Foto struk: potong kertasnya dan ratakan cahayanya. Barisnya diluruskan belakangan, setelah arah kertasnya pasti. */
+function potongFoto(g: ImageBitmap, kecil: Citra, lebar: number) {
   const kertas = cariKertas(kecil), c = kertas ? ambil(g, lebar, kertas.x, kertas.y, kertas.w, kertas.h) : ambil(g, lebar);
-  return keKanvas(luruskan(pangkas(ratakanCahaya(c, kertas))));
+  return ratakanCahaya(c, kertas);
 }
+const siapBaca = (c: Citra) => keKanvas(luruskan(pangkas(c)));
 
 /** Screenshot: perbesar yang kecil, jadikan abu-abu, dan balik warna tampilan gelap. */
 function rapikanLayar(g: ImageBitmap) {
@@ -48,13 +48,42 @@ function rapikanLayar(g: ImageBitmap) {
   return c;
 }
 
-/** Foto dibaca dua kali dengan ukuran berbeda; huruf yang gagal di satu ukuran sering terbaca di ukuran lain. */
+/** Foto dibaca tiga kali: dua ukuran dengan bahasa Indonesia dan sekali dengan bahasa Inggris. Bacaan yang gagal di satu cara sering benar di cara lain. */
 export async function bacaGambar(blob: Blob, l: Lapor): Promise<string[]> {
   lapor = l;
   l("Memuat mesin OCR (sekali saja)…", 0.1);
-  const g = await createImageBitmap(blob), kecil = ambil(g, 240), foto = sepertiFoto(kecil);
-  const w = await siapkan(), hasil: string[] = [];
-  for (const kanvas of foto ? [1400, 1800] : [0]) hasil.push((await w.recognize(kanvas ? rapikanFoto(g, kecil, kanvas) : rapikanLayar(g))).data.text);
+  const g = await createImageBitmap(blob), kecil = ambil(g, 240);
+  const ind = await siapkan("ind");
+  if (!sepertiFoto(kecil)) { lapor("Membaca teks…", 0.5); const { data } = await ind.recognize(rapikanLayar(g)); g.close(); return [data.text]; }
+
+  const eng = await siapkan("eng");
+  lapor("Membaca foto (1 dari 3)…", 0.35);
+  let arah: boolean | null = null, dasar = potongFoto(g, kecil, 1400), pertama = (await ind.recognize(siapBaca(dasar))).data;
+  if (pertama.confidence < 45) {
+    lapor("Mencoba memutar foto…", 0.45); // mungkin kertasnya difoto menyamping
+    const c = potongFoto(g, kecil, 1000);
+    for (const a of [true, false]) { const { data } = await eng.recognize(siapBaca(putar(c, a))); if (data.confidence >= Math.max(50, pertama.confidence + 12)) { arah = a; pertama = data; } }
+    if (arah !== null) { dasar = putar(dasar, arah); pertama = (await ind.recognize(siapBaca(dasar))).data; }
+  }
+  lapor("Membaca foto (2 dari 3)…", 0.6);
+  const kedua = (await eng.recognize(siapBaca(dasar))).data.text;
+  lapor("Membaca foto (3 dari 3)…", 0.8);
+  const besar = potongFoto(g, kecil, 1800), ketiga = (await ind.recognize(siapBaca(arah === null ? besar : putar(besar, arah)))).data.text;
   g.close();
-  return hasil;
+  return [pertama.text, ketiga, kedua];
 }
+
+/** Apakah server menyediakan pembaca AI untuk akun ini. */
+export const cekAi = () => fetch("/api/baca").then((r) => r.json()).then((j) => j.aktif === true).catch(() => false);
+
+/** Kirim foto yang sudah dikecilkan ke pembaca AI di server Rapikas. */
+export async function bacaDenganAi(blob: Blob): Promise<Dokumen> {
+  const g = await createImageBitmap(blob), k = Math.min(1, 1800 / Math.max(g.width, g.height)), c = document.createElement("canvas");
+  c.width = Math.round(g.width * k); c.height = Math.round(g.height * k);
+  const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high"; x.drawImage(g, 0, 0, c.width, c.height); g.close();
+  const jpg = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+  const r = await fetch(`/api/baca?hari=${hariIni()}`, { method: "POST", headers: { "content-type": "image/jpeg" }, body: jpg }), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new GalatAi(j.galat ?? "Pembaca AI gagal. Coba lagi.");
+  return j;
+}
+export class GalatAi extends Error {}

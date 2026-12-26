@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { bacaGambar } from "@/lib/ocr";
+import { bacaDenganAi, bacaGambar, cekAi, GalatAi } from "@/lib/ocr";
 import { bacaMutasi, type HasilMutasi } from "@/lib/mutasi";
 import type { Nominal } from "@/lib/parser";
 import { bukaPdf, PerluSandi, type IsiPdf } from "@/lib/pdf";
-import { bacaDokumen, tebakKategori } from "@/lib/struk";
+import { bacaDokumen, type Dokumen } from "@/lib/struk";
+import { cariKembar, gabungkan } from "@/lib/ganda";
+import { daftarSumber, sumberKartu } from "@/lib/sumber";
 import EditorRincian from "./EditorRincian";
 import TinjauMutasi from "./TinjauMutasi";
-import { buatId, formatTanggal, hariIni, KATEGORI, kategoriLama, type Jenis, type Transaksi } from "@/lib/transaksi";
+import { buatId, formatTanggal, hariIni, KATEGORI, pilihKategori, rp, type Jenis, type Transaksi } from "@/lib/transaksi";
 
 type Props = { data: Transaksi[]; awal: Transaksi | null; simpan: (t: Transaksi) => Promise<boolean>; simpanBanyak: (t: Transaksi[]) => Promise<boolean>; kosongkan: () => void; buka: () => void };
 const kosong = (): Transaksi => ({ id: "", jumlah: 0, jenis: "keluar", kategori: "Lainnya", tanggal: hariIni(), pihak: "", referensi: "", catatan: "", dibuat: "" });
@@ -18,18 +20,43 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
   const [calon, setCalon] = useState<Nominal[]>([]), [pesan, setPesan] = useState(""), [mentah, setMentah] = useState("");
   const [gambar, setGambar] = useState(""), [status, setStatus] = useState({ teks: "", maju: 0 }), [tarik, setTarik] = useState(false), [sibuk, setSibuk] = useState(false);
   const [mutasi, setMutasi] = useState<{ hasil: HasilMutasi; nama: string } | null>(null), [kunci, setKunci] = useState<{ berkas: File; salah: boolean } | null>(null);
+  const [adaAi, setAdaAi] = useState(false), [pakaiAi, setPakaiAi] = useState(false), [foto, setFoto] = useState<File | null>(null), [olehAi, setOlehAi] = useState(false);
+  const [tebak, setTebak] = useState(!awal); // berhenti menebak setelah kategori dipilih sendiri
+  const [beda, setBeda] = useState("");
   const giliran = useRef(0), yakinGanda = useRef(""), dataKini = useRef(data);
   const isi = (p: Partial<Transaksi>) => setT((l) => ({ ...l, ...p }));
-  const cocokKategori = (jenis: Jenis, k?: string) => (k && KATEGORI[jenis].includes(k) ? k : KATEGORI[jenis].at(-1) ?? "Antar dompet");
+  const isiDanTebak = (p: Partial<Transaksi>) => setT((l) => { const n = { ...l, ...p }; return tebak ? { ...n, kategori: pilihKategori(data, n.jenis, n.pihak, n.rincian?.barang) } : n; });
   useEffect(() => { dataKini.current = data; }, [data]);
+  useEffect(() => { cekAi().then(setAdaAi); try { setPakaiAi(localStorage.getItem("rapikas-ai") === "ya"); } catch { /* penyimpanan browser dimatikan */ } }, []);
+  const pilihAi = (v: boolean) => { setPakaiAi(v); try { localStorage.setItem("rapikas-ai", v ? "ya" : "tidak"); } catch { /* pilihan hanya berlaku sampai halaman ditutup */ } };
 
-  async function baca(berkas: File, sandi?: string) {
+  async function baca(berkas: File, sandi?: string, ai = adaAi && pakaiAi) {
     const no = ++giliran.current, masih = () => no === giliran.current, pdf = berkas.type === "application/pdf" || /\.pdf$/i.test(berkas.name);
     const lapor = (s: string, maju: number) => { if (masih()) setStatus({ teks: s, maju }); };
     let isi: IsiPdf | null = null;
-    setT(kosong()); setCalon([]); setPesan(""); setMentah(""); setMutasi(null); setKunci(null);
-    setGambar(pdf ? "" : URL.createObjectURL(berkas));
+    setT(kosong()); setTebak(true); setCalon([]); setPesan(""); setBeda(""); setMentah(""); setMutasi(null); setKunci(null);
+    setGambar(pdf ? "" : URL.createObjectURL(berkas)); setFoto(pdf ? null : berkas); setOlehAi(false);
+    const isiDari = (d: Dokumen, teks: string[]) => {
+      setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: pilihKategori(dataKini.current, d.jenis, d.pihak ?? "", d.rincian?.barang, d.kategori), ...(d.rincian && { rincian: d.rincian }), sumber: d.sumber || sumberKartu(dataKini.current, d.rincian?.kartu) });
+      if (!d.jumlah) {
+        // Biasanya tulisan tangan: buka formulir manual dengan satu baris barang kosong
+        setT((l) => ({ ...l, tanggal: d.tanggal ?? hariIni(), rincian: { ...l.rincian, barang: l.rincian?.barang ?? [{ nama: "", jumlah: 1, harga: 0, total: 0 }] } }));
+        setPesan(`Rapikas belum bisa membaca tulisan tangan atau foto yang kurang jelas. ${adaAi && !ai ? "Coba tombol AI, atau isi" : "Isi"} manual sambil lihat fotonya, ya.`);
+        setStatus({ teks: "Jumlahnya tidak terbaca.", maju: 1 }); setMentah(teks.join("\n\n"));
+        return;
+      }
+      setCalon(d.nominal); setMentah(teks.join("\n\n"));
+      const hilang = [!d.tanggal && "tanggal", !d.pihak && "nama", !d.rincian && !d.referensi && "nomor referensi"].filter(Boolean);
+      setPesan([d.gagal && "Transaksi ini mungkin belum berhasil. Cek statusnya.", hilang.length > 0 && `Belum terbaca: ${hilang.join(", ")}. Isi manual.`, d.tanggal && Date.now() - Date.parse(d.tanggal) > 180 * 864e5 && `Tanggalnya terbaca ${formatTanggal(d.tanggal, { day: "numeric", month: "long", year: "numeric" })}. Cek tahunnya.`, ...d.peringatan].filter(Boolean).join(" "));
+      setStatus({ teks: "Selesai. Cocokin sama gambarnya, terus simpan.", maju: 1 });
+    };
     try {
+      if (ai && !pdf) {
+        lapor("AI sedang membaca fotonya…", 0.5);
+        const d = await bacaDenganAi(berkas);
+        if (masih()) { isiDari(d, []); setOlehAi(true); }
+        return;
+      }
       let teks: string[];
       if (pdf) {
         lapor("Membuka PDF…", 0.2);
@@ -39,18 +66,15 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
         if (hasil) { setMutasi({ hasil, nama: berkas.name.replace(/\.pdf$/i, "").replace(/\d{6,}/g, "").replace(/[_\s]+/g, " ").trim() }); setStatus({ teks: "", maju: 0 }); return; }
         const tulisan = isi.halaman.flat().map((b) => b.teks).join("\n");
         if (tulisan.replace(/\s/g, "").length > 40) teks = [tulisan];
-        else { teks = []; for (const g of await isi.gambar()) { if (!masih()) return; teks.push((await bacaGambar(g, lapor)).join("\n")); } teks = [teks.join("\n")]; }
+        else { teks = []; for (const g of await isi.gambar()) { if (!masih()) return; teks.push((await bacaGambar(g, lapor)).join("\n")); } teks = [teks.join("\n")];
+          if (/mutasi\s+rekening|rekening\s+koran|e-?statement|account\s+statement/i.test(teks[0])) throw new GalatAi("PDF mutasi ini berisi gambar, bukan teks, jadi angkanya tidak bisa dibaca dengan aman. Unduh e-statement asli dari aplikasi bank, jangan lewat Print atau screenshot."); }
       } else teks = await bacaGambar(berkas, lapor);
       if (!masih()) return;
-      const d = bacaDokumen(teks);
-      setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: cocokKategori(d.jenis, kategoriLama(dataKini.current, d.pihak ?? "", d.jenis) ?? d.kategori ?? tebakKategori(d.pihak ?? "")), ...(d.rincian && { rincian: d.rincian }) });
-      setCalon(d.nominal); setMentah(teks.join("\n\n"));
-      const hilang = [!d.jumlah && "jumlah", !d.tanggal && "tanggal", !d.pihak && "nama", !d.rincian && !d.referensi && "nomor referensi"].filter(Boolean);
-      setPesan([d.gagal && "Transaksi ini mungkin belum berhasil. Cek statusnya.", hilang.length > 0 && `Belum terbaca: ${hilang.join(", ")}. Isi manual.`, d.tanggal && Date.now() - Date.parse(d.tanggal) > 180 * 864e5 && `Tanggalnya terbaca ${formatTanggal(d.tanggal, { day: "numeric", month: "long", year: "numeric" })}. Cek tahunnya.`, ...d.peringatan].filter(Boolean).join(" "));
-      setStatus({ teks: "Selesai. Cocokin sama gambarnya, terus simpan.", maju: 1 });
+      isiDari(bacaDokumen(teks), teks);
     } catch (e) {
       if (!masih()) return;
-      if (e instanceof PerluSandi) { setKunci({ berkas, salah: e.salah }); setStatus({ teks: "", maju: 0 }); }
+      if (e instanceof GalatAi) setStatus({ teks: e.message, maju: 0 });
+      else if (e instanceof PerluSandi) { setKunci({ berkas, salah: e.salah }); setStatus({ teks: "", maju: 0 }); }
       else setStatus({ teks: `${pdf ? "PDF" : "Gambar"}-nya gagal dibaca. Coba file lain, atau isi manual.`, maju: 0 });
     } finally { isi?.tutup(); }
   }
@@ -69,6 +93,13 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
   }, []);
   useEffect(() => () => { if (gambar) URL.revokeObjectURL(gambar); }, [gambar]);
 
+  // Nota toko dan slip mesin kartu untuk pembelian yang sama
+  const kembar = awal ? null : cariKembar(data, t), mirip = kembar && beda !== kembar.lama.id ? kembar : null;
+  async function gabung() {
+    if (!mirip) return;
+    setSibuk(true); if (!(await simpan(gabungkan(mirip, t)))) setSibuk(false);
+  }
+
   async function kirim(e: React.FormEvent) {
     e.preventDefault();
     const ref = t.referensi.trim();
@@ -80,9 +111,10 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
       yakinGanda.current = ref;
       return setPesan(`Nomor referensi ini sudah tercatat pada ${formatTanggal(kembar.tanggal, { day: "numeric", month: "long", year: "numeric" })}. Klik Simpan sekali lagi kalau memang berbeda.`);
     }
+    if (mirip) return setPesan("Pilih dulu: gabungkan dengan catatan lama, atau tandai sebagai transaksi yang berbeda.");
     setPesan(""); setSibuk(true);
     // id dibuat sekali, supaya simpan ulang setelah gangguan jaringan tidak menggandakan catatan
-    const jadi = { ...t, id: t.id || buatId(), referensi: ref, ...(t.rincian && { rincian: { ...t.rincian, barang: t.rincian.barang?.filter((b) => b.nama.trim() || b.total) } }), pihak: t.pihak.trim(), catatan: t.catatan.trim(), dibuat: t.dibuat || new Date().toISOString() };
+    const jadi = { ...t, id: t.id || buatId(), referensi: ref, ...(t.rincian && { rincian: { ...t.rincian, barang: t.rincian.barang?.filter((b) => b.nama.trim() || b.total) } }), pihak: t.pihak.trim(), ...(t.sumber !== undefined && { sumber: t.sumber.trim() }), catatan: t.catatan.trim(), dibuat: t.dibuat || new Date().toISOString() };
     if (!(await simpan(jadi))) { if (!t.id) setT(jadi); setSibuk(false); }
   }
 
@@ -93,24 +125,33 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
       <form className="panel" onSubmit={kirim} noValidate>
         <h2>{awal ? "Ubah transaksi" : "Transaksi baru"}</h2>
         {pesan && <p role="alert" className="tebal">{pesan}</p>}
+        {mirip && (
+          <div className="kembar" role="alert">
+            <p><b>{mirip.sebagian ? "Sepertinya slip ini membayar sebagian dari" : "Sepertinya sudah tercatat:"} {mirip.lama.pihak || mirip.lama.kategori}</b>, {rp(mirip.lama.jumlah)}, {formatTanggal(mirip.lama.tanggal, { day: "numeric", month: "short" })}. Nota toko dan slip mesin bank biasanya satu transaksi yang sama.</p>
+            <div className="aksi"><button type="button" className="utama" disabled={sibuk} onClick={gabung}>Gabungkan</button><button type="button" onClick={() => { setBeda(mirip.lama.id); setPesan(""); }}>Beda transaksi</button></div>
+          </div>
+        )}
         <label>Jumlah (Rp)<input id="jumlah" inputMode="numeric" autoComplete="off" placeholder="0" value={t.jumlah ? t.jumlah.toLocaleString("id-ID") : ""} onChange={(e) => isi({ jumlah: Number(e.target.value.replace(/\D/g, "").slice(0, 15)) })} /></label>
         {calon.length > 0 && <div id="calon" role="group" aria-label="Angka yang ditemukan">{calon.map((c) => <button key={c.label + c.nilai} type="button" aria-pressed={c.nilai === t.jumlah} onClick={() => isi({ jumlah: c.nilai })}>{c.label}: {c.nilai.toLocaleString("id-ID")}</button>)}</div>}
         <div className="isi2">
-          <label>Jenis<select id="jenis" value={t.jenis} onChange={(e) => { const j = e.target.value as Jenis; isi({ jenis: j, kategori: cocokKategori(j, kategoriLama(data, t.pihak.trim(), j)) }); }}><option value="keluar">Uang keluar</option><option value="masuk">Uang masuk</option><option value="pindah">Antar dompet sendiri</option></select></label>
-          {t.jenis !== "pindah" && <label>Kategori<select id="kategori" value={t.kategori} onChange={(e) => isi({ kategori: e.target.value })}>{KATEGORI[t.jenis].map((k) => <option key={k}>{k}</option>)}</select></label>}
+          <label>Jenis<select id="jenis" value={t.jenis} onChange={(e) => { const j = e.target.value as Jenis; setTebak(true); isi({ jenis: j, kategori: pilihKategori(data, j, t.pihak, t.rincian?.barang) }); }}><option value="keluar">Uang keluar</option><option value="masuk">Uang masuk</option><option value="pindah">Antar dompet sendiri</option></select></label>
+          {t.jenis !== "pindah" && <label>Kategori<select id="kategori" value={t.kategori} onChange={(e) => { setTebak(false); isi({ kategori: e.target.value }); }}>{KATEGORI[t.jenis].map((k) => <option key={k}>{k}</option>)}</select>{tebak && t.kategori !== "Lainnya" && <span className="kecil">Ditebak otomatis, bisa diganti</span>}</label>}
           <label>Tanggal<input id="tanggal" type="date" value={t.tanggal} onChange={(e) => isi({ tanggal: e.target.value })} /></label>
         </div>
-        <label>{t.rincian ? "Tempat" : "Tempat, penerima, atau pengirim"}<input id="pihak" autoComplete="off" maxLength={120} value={t.pihak} onChange={(e) => isi({ pihak: e.target.value })} onBlur={() => { const k = !awal && kategoriLama(data, t.pihak.trim(), t.jenis); if (k && t.kategori === "Lainnya") isi({ kategori: cocokKategori(t.jenis, k) }); }} /></label>
+        <label>{t.rincian ? "Tempat" : "Tempat, penerima, atau pengirim"}<input id="pihak" autoComplete="off" maxLength={120} value={t.pihak} onChange={(e) => isiDanTebak({ pihak: e.target.value })} /></label>
+        <label>Bank atau dompet<input id="sumber" list="daftar-sumber" autoComplete="off" maxLength={40} placeholder="Danamon, BNI, ShopeePay…" value={t.sumber ?? ""} onChange={(e) => isi({ sumber: e.target.value })} />{t.rincian?.slip && !t.sumber && <span className="kecil">Logo di slip adalah bank pemilik mesinnya. Isi bank kartumu{t.rincian.kartu ? ` (akhiran ${t.rincian.kartu}), nanti diingat` : ""}.</span>}</label>
+        <datalist id="daftar-sumber">{daftarSumber(data).map((s) => <option key={s} value={s} />)}</datalist>
         <div className="isi2">
           <label>Nomor referensi<input id="referensi" autoComplete="off" maxLength={80} value={t.referensi} onChange={(e) => isi({ referensi: e.target.value })} /></label>
           <label>Catatan<input id="catatan" autoComplete="off" maxLength={200} value={t.catatan} onChange={(e) => isi({ catatan: e.target.value })} /></label>
         </div>
-        {t.rincian ? <EditorRincian nilai={t.rincian} ubah={(rincian) => isi({ rincian })} /> : <button type="button" className="akun tambah" onClick={() => isi({ rincian: {} })}>Tambah rincian struk</button>}
+        {t.rincian ? <EditorRincian nilai={t.rincian} ubah={(rincian) => isiDanTebak({ rincian })} /> : <button type="button" className="akun tambah" onClick={() => isi({ rincian: {} })}>Tambah rincian struk</button>}
         <div className="aksi"><button id="simpan" className="utama" disabled={sibuk}>{awal ? "Simpan perubahan" : "Simpan"}</button><button type="button" onClick={kosongkan}>{awal ? "Batal" : "Kosongkan"}</button></div>
       </form>
       <div className="panel unggah">
         <h2>Mager ngetik? Upload aja</h2>
-        <p className="kecil">Foto struk, pilih screenshot bukti transfer, atau upload PDF mutasi rekening. Filenya dibaca di perangkat kamu dan nggak ikut disimpan. Cek dulu sebelum simpan, ya.</p>
+        <p className="kecil">Foto struk, pilih screenshot bukti transfer, atau upload PDF mutasi rekening. {adaAi && pakaiAi ? "PDF tetap dibaca di perangkat kamu." : "Filenya dibaca di perangkat kamu dan nggak ikut disimpan."} Cek dulu sebelum simpan, ya.</p>
+        {adaAi && <label className="pakai-ai"><input id="pakai-ai" type="checkbox" checked={pakaiAi} onChange={(e) => pilihAi(e.target.checked)} /><span>Baca foto pakai AI<span className="kecil">Bisa tulisan tangan dan lebih teliti. Fotonya dikirim ke layanan AI (Claude) lewat server Rapikas.</span></span></label>}
         <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar atau PDF<input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
         {kunci && (
           <form className="kunci-pdf" onSubmit={(e) => { e.preventDefault(); baca(kunci.berkas, String(new FormData(e.currentTarget).get("sandi-pdf"))); }}>
@@ -120,6 +161,7 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
           </form>
         )}
         <div><div id="status" role="status">{status.teks}</div>{status.teks && <progress max={1} value={status.maju} aria-label="Kemajuan" />}</div>
+        {adaAi && foto && !olehAi && status.maju === 1 && <div><button type="button" onClick={() => baca(foto, undefined, true)}>Kurang pas? Baca pakai AI</button><p className="kecil">Fotonya akan dikirim ke layanan AI (Claude).</p></div>}
         <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh gambar atau PDF di sini"}</div>
         {mentah && <details><summary>Teks mentah dari OCR</summary><pre>{mentah}</pre></details>}
       </div>

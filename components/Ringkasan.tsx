@@ -1,15 +1,17 @@
 "use client";
-import { geser, hariIni, jumlahkan, namaBulan, rp, urut, type Transaksi } from "@/lib/transaksi";
+import { BELUM, geser, hariIni, jumlahkan, namaBulan, rp, urut, type Transaksi } from "@/lib/transaksi";
 import Baris from "./Baris";
 import Dompet from "./Dompet";
 import Grafik from "./Grafik";
+import Kelompok from "./Kelompok";
 
 type Props = { data: Transaksi[]; bulan: string; setBulan: (b: string) => void; contoh: boolean; ubah: (t: Transaksi) => void; hapus: (t: Transaksi) => void };
 
 export default function Ringkasan({ data, bulan, setBulan, contoh, ubah, hapus }: Props) {
   const kini = jumlahkan(data, bulan), lalu = jumlahkan(data, geser(bulan, -1)), boncos = kini.masuk < kini.keluar;
   const kategori = Object.entries(kini.kategori).sort((a, b) => b[1] - a[1]);
-  const isiKategori = (k: string) => data.filter((t) => t.jenis === "keluar" && t.kategori === k && t.tanggal.startsWith(bulan)).sort((a, b) => b.jumlah - a.jumlah);
+  const sumber = Object.entries(kini.sumber).sort((a, b) => Number(a[0] === BELUM) - Number(b[0] === BELUM) || b[1] - a[1]), teratas = sumber.find(([k]) => k !== BELUM);
+  const isiKelompok = (cocok: (t: Transaksi) => boolean) => data.filter((t) => t.jenis === "keluar" && t.tanggal.startsWith(bulan) && cocok(t)).sort((a, b) => b.jumlah - a.jumlah);
   const tombol = (t: Transaksi) => !contoh && <><button onClick={() => ubah(t)}>Ubah</button><button onClick={() => hapus(t)}>Hapus</button></>;
   const baru = urut(data.filter((t) => t.tanggal.startsWith(bulan))).slice(0, 5);
   const banding = (a: number, b: number) => {
@@ -42,24 +44,13 @@ export default function Ringkasan({ data, bulan, setBulan, contoh, ubah, hapus }
         <div className="panel">
           <div className="judul"><h2>{kategori.length ? `Paling boros: ${kategori[0][0]}, ${Math.round((kategori[0][1] / kini.keluar) * 100)}%` : "Pengeluaran per kategori"}</h2></div>
           {kategori.length > 0 && <p className="kecil petunjuk">Klik kategorinya buat lihat isinya.</p>}
-          <ul className="kat">
-            {kategori.map(([k, n]) => {
-              const isi = isiKategori(k);
-              return (
-                <li key={`${bulan}-${k}`}>
-                  <details>
-                    <summary>
-                      <div><span>{k} <span className="kecil">{Math.round((n / kini.keluar) * 100)}%, {isi.length} transaksi</span></span><b>{rp(n)}</b></div>
-                      <i style={{ width: `${(n / kategori[0][1]) * 100}%` }} />
-                    </summary>
-                    <ul className="daftar">{isi.map((t) => <Baris key={t.id} t={t} />)}</ul>
-                  </details>
-                </li>
-              );
-            })}
-            {!kategori.length && <li>Belum ada duit keluar bulan ini. Aman!</li>}
-          </ul>
+          <Kelompok kunci={bulan} kelompok={kategori} total={kini.keluar} isi={(k) => isiKelompok((t) => t.kategori === k)} kosong="Belum ada duit keluar bulan ini. Aman!" />
         </div>
+      </div>
+      <div className="panel jarak">
+        <div className="judul"><h2>{teratas ? `Paling banyak dari ${teratas[0]}, ${Math.round((teratas[1] / kini.keluar) * 100)}%` : "Pengeluaran per bank dan dompet"}</h2></div>
+        {sumber.length > 0 && <p className="kecil petunjuk">{sumber.some(([k]) => k === BELUM) ? "Yang belum diisi bisa dilengkapi lewat Ubah, di kolom Bank atau dompet." : "Klik namanya buat lihat isinya."}</p>}
+        <Kelompok kunci={bulan} kelompok={sumber} total={kini.keluar} isi={(k) => isiKelompok((t) => (t.sumber || BELUM) === k)} kosong="Belum ada duit keluar bulan ini." />
       </div>
       <div className="panel">
         <div className="judul"><h2>Baru aja</h2><a href="#riwayat" style={{ color: "inherit", fontWeight: 700 }}>Lihat semua</a></div>

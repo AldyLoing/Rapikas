@@ -160,3 +160,12 @@ header nav{margin-left:auto}
 .mutasi select{grid-column:2}
 }
 .tinjau p{overflow-wrap:anywhere}
+.pakai-ai{display:flex;gap:12px;align-items:flex-start;font-size:16px;cursor:pointer}
+.pakai-ai input{width:22px;min-height:22px;flex:none;margin:2px 0 0;accent-color:var(--hot)}
+.pakai-ai .kecil{display:block;font-weight:500}
+.jarak{margin-bottom:20px}
+.kembar{border:2px solid var(--hot);border-radius:20px;padding:16px;display:grid;gap:12px}
+.bank{max-width:320px}
+.saring{grid-template-columns:2fr 1fr 1fr 1fr}
+@media(max-width:600px){.saring{grid-template-columns:1fr 1fr}
+}

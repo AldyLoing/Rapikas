@@ -43,8 +43,8 @@ export function cariTanggal(teks: string): string | null {
     const t = new Date(Date.UTC(y, m - 1, d));
     return y >= 2000 && y < 2100 && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null;
   };
-  for (const m of teks.matchAll(/\b(\d{1,2})[\s\-\/]*([a-z]{3})[a-z]*\.?[\s\-\/,]*(\d{4}|\d{2})\b/gi)) {
-    const b = BULAN[m[2].toLowerCase()], t = b && sah(+m[3], b, +m[1]);
+  for (const m of teks.matchAll(/\b(\d{1,2})[\s\-\/]*([a-z]{3})[a-z]*[\s\-\/.,]*(\d{4}|\d{2})\b/gi)) {
+    const k = m[2].toLowerCase(), b = BULAN[k] ?? (/^[db][a-z][cslz]$/.test(k) ? 12 : undefined), t = b && sah(+m[3], b, +m[1]);
     if (t) return t;
   }
   let m = teks.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})/);

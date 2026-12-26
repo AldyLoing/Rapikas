@@ -16,7 +16,7 @@ export async function bukaPdf(berkas: Blob, sandi?: string): Promise<IsiPdf> {
     kata.sort((a, b) => b.y - a.y || a.x - b.x);
     const baris: (typeof kata)[] = [];
     for (const k of kata) { const b = baris.at(-1); if (b && Math.abs(b[0].y - k.y) < 2.5) b.push(k); else baris.push([k]); }
-    halaman.push(baris.map((b) => { b.sort((p, q) => p.x - q.x); return { teks: b.map((k) => k.s).join(" "), kata: b }; }));
+    halaman.push(baris.map((b) => { b.sort((p, q) => p.x - q.x); return { teks: b.map((k) => k.s).join(" "), kata: b, y: b[0].y }; }));
   }
   return {
     halaman,

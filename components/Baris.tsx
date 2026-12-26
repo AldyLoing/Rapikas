@@ -9,7 +9,7 @@ export default function Baris({ t, children }: { t: Transaksi; children?: React.
       <span className="kecil">{formatTanggal(t.tanggal, { day: "numeric", month: "short", year: tahunIni ? undefined : "numeric" })}</span>
       <span className="nama">
         <div>{t.pihak || t.catatan || t.kategori}</div>
-        <div className="kecil">{[t.kategori, t.rincian?.layanan, t.pihak && t.catatan].filter(Boolean).join(", ")}</div>
+        <div className="kecil">{[t.kategori, t.sumber, t.rincian?.layanan, t.pihak && t.catatan].filter(Boolean).join(", ")}</div>
       </span>
       <b>{t.jenis === "masuk" ? "+" : t.jenis === "keluar" ? "−" : ""}{rp(t.jumlah)}</b>
       {children}

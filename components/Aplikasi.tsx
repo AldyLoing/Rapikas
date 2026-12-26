@@ -34,12 +34,11 @@ export default function Aplikasi() {
   const mulaiUbah = (t: Transaksi) => { formBaru(t); location.hash = "catat"; };
   const belumTersimpan = () => tampilkan({ teks: "Belum tersimpan. Cek internet kamu, lalu coba lagi." });
 
+  // PGRST204: kolom belum ada di database
+  const gagalSimpan = (e: unknown) => ((e as { code?: string })?.code === "PGRST204" ? tampilkan({ teks: "Database belum diperbarui. Jalankan dulu semua file di folder supabase/migrations." }) : belumTersimpan());
+
   async function tulis(t: Transaksi) {
-    try { await gudang.simpan(t); } catch (e) {
-      // PGRST204: kolom belum ada di database
-      if ((e as { code?: string })?.code === "PGRST204") tampilkan({ teks: "Database belum diperbarui. Jalankan file migrasi rincian di Supabase dulu." }); else belumTersimpan();
-      return false;
-    }
+    try { await gudang.simpan(t); } catch (e) { gagalSimpan(e); return false; }
     setData((d) => [...(d ?? []).filter((x) => x.id !== t.id), t]);
     return true;
   }
@@ -50,7 +49,7 @@ export default function Aplikasi() {
     return true;
   }
   async function simpanBanyak(daftar: Transaksi[]) {
-    try { await gudang.simpanBanyak(daftar); } catch { belumTersimpan(); return false; }
+    try { await gudang.simpanBanyak(daftar); } catch (e) { gagalSimpan(e); return false; }
     const baru = [...(data ?? []), ...daftar];
     setData(baru); setBulan(bulanAwal(daftar)); formBaru();
     tampilkan({ teks: `Sip, ${daftar.length} transaksi kecatat!`, tombol: "Lihat ringkasan", aksi: () => { location.hash = "ringkasan"; } });

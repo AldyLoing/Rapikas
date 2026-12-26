@@ -67,24 +67,32 @@ export function cariKertas(kecil: Citra): Kertas | null {
     }
   }
   if (!terbaik) return null;
-  const m = new Uint8Array(w * h); let x0 = w, x1 = 0, y0 = h, y1 = 0;
-  for (const p of terbaik.isi) { m[p] = 1; const x = p % w, y = (p / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  // Kembalikan pinggiran yang tadi dikikis, supaya tulisan di tepi kertas tidak ikut terpotong
+  const kikis = new Uint8Array(w * h); for (const p of terbaik.isi) kikis[p] = 1;
+  const m = ekstrem({ d: kikis, w, h }, 4, true).d; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let p = 0; p < m.length; p++) if (m[p]) { const x = p % w, y = (p / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   return { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h, mask: { d: m, w, h } };
 }
 
-/** Bagi dengan terang di sekitarnya, supaya bayangan hilang dan kertas menjadi putih. */
+/** Bagi dengan terang di sekitarnya, supaya bayangan hilang dan kertas menjadi putih. Tinta pudar ikut digelapkan. */
 export function ratakanCahaya(c: Citra, kertas: Kertas | null): Citra {
-  const latar = kabur(c, Math.round(c.w / 28)), o = new Uint8Array(c.d.length);
+  const latar = kabur(c, Math.round(c.w / 28)), o = new Uint8Array(c.d.length), nisbah = new Uint8Array(c.d.length), sebaran = new Uint32Array(256);
   for (let y = 0, p = 0; y < c.h; y++) for (let x = 0; x < c.w; x++, p++) {
     if (kertas) {
       const { mask: m } = kertas, mx = ((kertas.x + (x / c.w) * kertas.w) * m.w) | 0, my = ((kertas.y + (y / c.h) * kertas.h) * m.h) | 0;
-      if (!m.d[my * m.w + mx]) { o[p] = 255; continue; }
+      if (!m.d[my * m.w + mx]) { nisbah[p] = 255; continue; }
     }
-    const v = c.d[p] / Math.max(1, latar[p]); // 0,95 ke atas = kertas, 0,55 ke bawah = tinta
-    o[p] = Math.max(0, Math.min(255, ((v - 0.4) / 0.52) * 255));
+    nisbah[p] = Math.min(254, (c.d[p] / Math.max(1, latar[p])) * 200); // 200 = sama terang dengan sekitarnya
+    if (nisbah[p] < 176) sebaran[nisbah[p]]++;
   }
+  // Seberapa gelap tinta yang umum di foto ini: ambil sepertiga tergelap
+  let tinta = 0; for (const n of sebaran) tinta += n;
+  let gelap = 0; for (let s = 0; gelap < 176 && (s += sebaran[gelap]) < tinta * GELAP; gelap++);
+  const bawah = Math.max(70, Math.min(140, gelap)), atas = 184;
+  for (let p = 0; p < o.length; p++) o[p] = nisbah[p] === 255 ? 255 : Math.max(0, Math.min(255, ((nisbah[p] - bawah) / (atas - bawah)) * 255));
   return { d: o, w: c.w, h: c.h };
 }
+const GELAP = 0.33;
 
 /** Buang pinggiran kosong, supaya teks memenuhi gambar. */
 export function pangkas(c: Citra): Citra {
@@ -142,4 +150,11 @@ export function luruskan(c: Citra): Citra {
     c = { d: o, w: c.w, h: c.h };
   }
   return c;
+}
+
+/** Putar 90 derajat, untuk struk yang difoto menyamping. */
+export function putar({ d, w, h }: Citra, searahJam: boolean): Citra {
+  const o = new Uint8Array(d.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [nx, ny] = searahJam ? [h - 1 - y, x] : [y, w - 1 - x]; o[ny * h + nx] = d[y * w + x]; }
+  return { d: o, w: h, h: w };
 }
