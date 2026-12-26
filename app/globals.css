@@ -112,3 +112,19 @@ main{padding-bottom:110px}
 header nav{margin-left:auto}
 /* tombol kamera hanya berguna di HP dan tablet */
 @media not (pointer:coarse){.kamera{display:none}}
+.rincian{border:2px dashed var(--line);border-radius:20px;padding:16px;margin:0;display:grid;gap:16px}
+.rincian legend{font-weight:700;padding:0 8px}
+.barang{display:grid;gap:12px}
+.barang>div{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(90px,130px) 44px;gap:8px;align-items:end}
+.barang>div>button{padding:0;font-size:20px;border-width:1px}
+.rincian>.akun,.barang>.akun,.tambah{justify-self:start}
+.nota{flex:1 0 100%}
+.nota ul{list-style:none;margin:0;padding:0}
+.nota li{flex-wrap:nowrap;justify-content:space-between;padding:8px 0}
+.nota dl{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 16px;font-size:14px}
+.nota dt{color:var(--mute)}
+.nota dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+@media(max-width:480px){.barang>div{grid-template-columns:56px minmax(0,1fr) 44px}
+.barang>div>:first-child{grid-column:1/-1}
+}
+.rincian .isi2{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}

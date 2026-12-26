@@ -9,13 +9,13 @@ export default function Riwayat({ data, ubah, hapus }: { data: Transaksi[]; ubah
   const [cari, setCari] = useState(""), [bulan, setBulan] = useState(""), [jenis, setJenis] = useState<Jenis | "">(""), [batas, setBatas] = useState(PER_HALAMAN);
   const daftarBulan = [...new Set(data.map((t) => t.tanggal.slice(0, 7)))].sort().reverse();
   const q = cari.trim().toLowerCase();
-  const cocok = urut(data).filter((t) => t.tanggal.startsWith(bulan) && (!jenis || t.jenis === jenis) && [t.pihak, t.catatan, t.referensi, t.kategori, String(t.jumlah)].some((x) => x.toLowerCase().includes(q)));
+  const cocok = urut(data).filter((t) => t.tanggal.startsWith(bulan) && (!jenis || t.jenis === jenis) && [t.pihak, t.catatan, t.referensi, t.kategori, String(t.jumlah), t.rincian?.layanan ?? "", t.rincian?.metode ?? "", ...(t.rincian?.barang ?? []).map((b) => b.nama)].some((x) => x.toLowerCase().includes(q)));
   const total = (j: Jenis) => rp(cocok.reduce((a, t) => a + (t.jenis === j ? t.jumlah : 0), 0));
 
   return (
     <section>
       <div className="saring">
-        <label>Cari<input type="search" placeholder="Nama, catatan, atau nomor referensi" value={cari} onChange={(e) => setCari(e.target.value)} /></label>
+        <label>Cari<input type="search" placeholder="Tempat, barang, atau catatan" value={cari} onChange={(e) => setCari(e.target.value)} /></label>
         <label>Bulan<select value={bulan} onChange={(e) => setBulan(e.target.value)}><option value="">Semua</option>{daftarBulan.map((b) => <option key={b} value={b}>{namaBulan(b)}</option>)}</select></label>
         <label>Jenis<select value={jenis} onChange={(e) => setJenis(e.target.value as Jenis | "")}><option value="">Semua</option><option value="keluar">Uang keluar</option><option value="masuk">Uang masuk</option><option value="pindah">Antar dompet</option></select></label>
       </div>

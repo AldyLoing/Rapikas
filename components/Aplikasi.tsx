@@ -32,7 +32,11 @@ export default function Aplikasi() {
   const belumTersimpan = () => tampilkan({ teks: "Belum tersimpan. Cek internet kamu, lalu coba lagi." });
 
   async function tulis(t: Transaksi) {
-    try { await gudang.simpan(t); } catch { belumTersimpan(); return false; }
+    try { await gudang.simpan(t); } catch (e) {
+      // PGRST204: kolom belum ada di database
+      if ((e as { code?: string })?.code === "PGRST204") tampilkan({ teks: "Database belum diperbarui. Jalankan file migrasi rincian di Supabase dulu." }); else belumTersimpan();
+      return false;
+    }
     setData((d) => [...(d ?? []).filter((x) => x.id !== t.id), t]);
     return true;
   }

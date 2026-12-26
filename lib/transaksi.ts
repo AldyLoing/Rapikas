@@ -1,7 +1,9 @@
+import type { Rincian } from "./struk";
+
 export type Jenis = "masuk" | "keluar" | "pindah";
 export type Transaksi = {
   id: string; jumlah: number; jenis: Jenis; kategori: string; tanggal: string;
-  pihak: string; referensi: string; catatan: string; dibuat: string;
+  pihak: string; referensi: string; catatan: string; dibuat: string; rincian?: Rincian | null;
 };
 
 export const KATEGORI: Record<Jenis, string[]> = {

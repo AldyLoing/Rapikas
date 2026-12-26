@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { bacaGambar } from "@/lib/ocr";
-import { bacaBuktiTransfer, type Nominal } from "@/lib/parser";
+import type { Nominal } from "@/lib/parser";
+import { bacaDokumen, tebakKategori } from "@/lib/struk";
+import EditorRincian from "./EditorRincian";
 import { buatId, formatTanggal, hariIni, KATEGORI, kategoriLama, type Jenis, type Transaksi } from "@/lib/transaksi";
 
 type Props = { data: Transaksi[]; awal: Transaksi | null; simpan: (t: Transaksi) => Promise<boolean>; kosongkan: () => void; buka: () => void };
@@ -24,11 +26,11 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
     try {
       const teks = await bacaGambar(berkas, (s, maju) => { if (masih()) setStatus({ teks: s, maju }); });
       if (!masih()) return;
-      const d = bacaBuktiTransfer(teks);
-      setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: cocokKategori(d.jenis, kategoriLama(dataKini.current, d.pihak ?? "", d.jenis)) });
-      setCalon(d.nominal); setMentah(teks);
-      const hilang = [!d.jumlah && "jumlah", !d.tanggal && "tanggal", !d.pihak && "nama", !d.referensi && "nomor referensi"].filter(Boolean);
-      setPesan([d.gagal && "Transaksi ini mungkin belum berhasil. Cek statusnya.", hilang.length > 0 && `Belum terbaca: ${hilang.join(", ")}. Isi manual.`].filter(Boolean).join(" "));
+      const d = bacaDokumen(teks);
+      setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: cocokKategori(d.jenis, kategoriLama(dataKini.current, d.pihak ?? "", d.jenis) ?? d.kategori ?? tebakKategori(d.pihak ?? "")), ...(d.rincian && { rincian: d.rincian }) });
+      setCalon(d.nominal); setMentah(teks.join("\n\n"));
+      const hilang = [!d.jumlah && "jumlah", !d.tanggal && "tanggal", !d.pihak && "nama", !d.rincian && !d.referensi && "nomor referensi"].filter(Boolean);
+      setPesan([d.gagal && "Transaksi ini mungkin belum berhasil. Cek statusnya.", hilang.length > 0 && `Belum terbaca: ${hilang.join(", ")}. Isi manual.`, d.tanggal && Date.now() - Date.parse(d.tanggal) > 180 * 864e5 && `Tanggalnya terbaca ${formatTanggal(d.tanggal, { day: "numeric", month: "long", year: "numeric" })}. Cek tahunnya.`, ...d.peringatan].filter(Boolean).join(" "));
       setStatus({ teks: "Selesai. Cocokin sama gambarnya, terus simpan.", maju: 1 });
     } catch {
       if (masih()) setStatus({ teks: "Gambarnya gagal dibaca. Coba PNG atau JPG lain, atau isi manual.", maju: 0 });
@@ -62,7 +64,7 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
     }
     setPesan(""); setSibuk(true);
     // id dibuat sekali, supaya simpan ulang setelah gangguan jaringan tidak menggandakan catatan
-    const jadi = { ...t, id: t.id || buatId(), referensi: ref, pihak: t.pihak.trim(), catatan: t.catatan.trim(), dibuat: t.dibuat || new Date().toISOString() };
+    const jadi = { ...t, id: t.id || buatId(), referensi: ref, ...(t.rincian && { rincian: { ...t.rincian, barang: t.rincian.barang?.filter((b) => b.nama.trim() || b.total) } }), pihak: t.pihak.trim(), catatan: t.catatan.trim(), dibuat: t.dibuat || new Date().toISOString() };
     if (!(await simpan(jadi))) { if (!t.id) setT(jadi); setSibuk(false); }
   }
 
@@ -78,11 +80,12 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
           {t.jenis !== "pindah" && <label>Kategori<select id="kategori" value={t.kategori} onChange={(e) => isi({ kategori: e.target.value })}>{KATEGORI[t.jenis].map((k) => <option key={k}>{k}</option>)}</select></label>}
           <label>Tanggal<input id="tanggal" type="date" value={t.tanggal} onChange={(e) => isi({ tanggal: e.target.value })} /></label>
         </div>
-        <label>Penerima atau pengirim<input id="pihak" autoComplete="off" maxLength={120} value={t.pihak} onChange={(e) => isi({ pihak: e.target.value })} onBlur={() => { const k = !awal && kategoriLama(data, t.pihak.trim(), t.jenis); if (k && t.kategori === "Lainnya") isi({ kategori: cocokKategori(t.jenis, k) }); }} /></label>
+        <label>{t.rincian ? "Tempat" : "Tempat, penerima, atau pengirim"}<input id="pihak" autoComplete="off" maxLength={120} value={t.pihak} onChange={(e) => isi({ pihak: e.target.value })} onBlur={() => { const k = !awal && kategoriLama(data, t.pihak.trim(), t.jenis); if (k && t.kategori === "Lainnya") isi({ kategori: cocokKategori(t.jenis, k) }); }} /></label>
         <div className="isi2">
           <label>Nomor referensi<input id="referensi" autoComplete="off" maxLength={80} value={t.referensi} onChange={(e) => isi({ referensi: e.target.value })} /></label>
           <label>Catatan<input id="catatan" autoComplete="off" maxLength={200} value={t.catatan} onChange={(e) => isi({ catatan: e.target.value })} /></label>
         </div>
+        {t.rincian ? <EditorRincian nilai={t.rincian} ubah={(rincian) => isi({ rincian })} /> : <button type="button" className="akun tambah" onClick={() => isi({ rincian: {} })}>Tambah rincian struk</button>}
         <div className="aksi"><button id="simpan" className="utama" disabled={sibuk}>{awal ? "Simpan perubahan" : "Simpan"}</button><button type="button" onClick={kosongkan}>{awal ? "Batal" : "Kosongkan"}</button></div>
       </form>
       <div className="panel unggah">

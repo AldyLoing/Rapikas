@@ -3,7 +3,6 @@ import { MODE_COBA } from "./supabase/env";
 import type { Transaksi } from "./transaksi";
 
 const KUNCI = "rapikas-coba", HALAMAN = 1000; // Supabase mengirim paling banyak 1.000 baris per permintaan
-const KOLOM = "id, jumlah, jenis, kategori, tanggal, pihak, referensi, catatan, dibuat";
 const lokal = (): Transaksi[] => JSON.parse(localStorage.getItem(KUNCI) ?? "[]");
 const tulisLokal = (d: Transaksi[]) => localStorage.setItem(KUNCI, JSON.stringify(d));
 
@@ -11,9 +10,9 @@ export async function muat(): Promise<Transaksi[]> {
   if (MODE_COBA) return lokal();
   const db = createClient(), semua: Transaksi[] = [];
   for (let dari = 0; ; dari += HALAMAN) {
-    const { data, error } = await db.from("transaksi").select(KOLOM).order("tanggal", { ascending: false }).order("id").range(dari, dari + HALAMAN - 1);
+    const { data, error } = await db.from("transaksi").select("*").order("tanggal", { ascending: false }).order("id").range(dari, dari + HALAMAN - 1);
     if (error) throw error;
-    semua.push(...(data as Transaksi[]));
+    semua.push(...data.map(({ user_id: _, ...t }) => t as Transaksi));
     if (data.length < HALAMAN) return semua;
   }
 }

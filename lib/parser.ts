@@ -37,7 +37,7 @@ function cariNominal(baris: string[]) {
   return hasil;
 }
 
-function cariTanggal(teks: string): string | null {
+export function cariTanggal(teks: string): string | null {
   const sah = (y: number, m: number, d: number) => {
     if (y < 100) y += 2000;
     const t = new Date(Date.UTC(y, m - 1, d));
