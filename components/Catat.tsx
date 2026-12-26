@@ -69,7 +69,7 @@ export default function Catat({ data, awal, simpan, kosongkan, buka }: Props) {
   }
 
   return (
-    <section className="catat">
+    <section className={awal ? "catat mengubah" : "catat"}>
       <form className="panel" onSubmit={kirim} noValidate>
         <h2>{awal ? "Ubah transaksi" : "Transaksi baru"}</h2>
         {pesan && <p role="alert" className="tebal">{pesan}</p>}

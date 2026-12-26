@@ -4,9 +4,13 @@ import Baris from "./Baris";
 import Dompet from "./Dompet";
 import Grafik from "./Grafik";
 
-export default function Ringkasan({ data, bulan, setBulan }: { data: Transaksi[]; bulan: string; setBulan: (b: string) => void }) {
+type Props = { data: Transaksi[]; bulan: string; setBulan: (b: string) => void; contoh: boolean; ubah: (t: Transaksi) => void; hapus: (t: Transaksi) => void };
+
+export default function Ringkasan({ data, bulan, setBulan, contoh, ubah, hapus }: Props) {
   const kini = jumlahkan(data, bulan), lalu = jumlahkan(data, geser(bulan, -1)), boncos = kini.masuk < kini.keluar;
   const kategori = Object.entries(kini.kategori).sort((a, b) => b[1] - a[1]);
+  const isiKategori = (k: string) => data.filter((t) => t.jenis === "keluar" && t.kategori === k && t.tanggal.startsWith(bulan)).sort((a, b) => b.jumlah - a.jumlah);
+  const tombol = (t: Transaksi) => !contoh && <><button onClick={() => ubah(t)}>Ubah</button><button onClick={() => hapus(t)}>Hapus</button></>;
   const baru = urut(data.filter((t) => t.tanggal.startsWith(bulan))).slice(0, 5);
   const banding = (a: number, b: number) => {
     if (!b) return "";
@@ -37,15 +41,29 @@ export default function Ringkasan({ data, bulan, setBulan }: { data: Transaksi[]
         </div>
         <div className="panel">
           <div className="judul"><h2>{kategori.length ? `Paling boros: ${kategori[0][0]}, ${Math.round((kategori[0][1] / kini.keluar) * 100)}%` : "Pengeluaran per kategori"}</h2></div>
+          {kategori.length > 0 && <p className="kecil petunjuk">Klik kategorinya buat lihat isinya.</p>}
           <ul className="kat">
-            {kategori.map(([k, n]) => <li key={k}><div><span>{k}</span><b>{rp(n)}</b></div><i style={{ width: `${(n / kategori[0][1]) * 100}%` }} /></li>)}
+            {kategori.map(([k, n]) => {
+              const isi = isiKategori(k);
+              return (
+                <li key={`${bulan}-${k}`}>
+                  <details>
+                    <summary>
+                      <div><span>{k} <span className="kecil">{Math.round((n / kini.keluar) * 100)}%, {isi.length} transaksi</span></span><b>{rp(n)}</b></div>
+                      <i style={{ width: `${(n / kategori[0][1]) * 100}%` }} />
+                    </summary>
+                    <ul className="daftar">{isi.map((t) => <Baris key={t.id} t={t} />)}</ul>
+                  </details>
+                </li>
+              );
+            })}
             {!kategori.length && <li>Belum ada duit keluar bulan ini. Aman!</li>}
           </ul>
         </div>
       </div>
       <div className="panel">
         <div className="judul"><h2>Baru aja</h2><a href="#riwayat" style={{ color: "inherit", fontWeight: 700 }}>Lihat semua</a></div>
-        <ul className="daftar">{baru.map((t) => <Baris key={t.id} t={t} />)}{!baru.length && <li>Masih kosong. Yuk, catat yang pertama.</li>}</ul>
+        <ul className="daftar">{baru.map((t) => <Baris key={t.id} t={t}>{tombol(t)}</Baris>)}{!baru.length && <li>Masih kosong. Yuk, catat yang pertama.</li>}</ul>
       </div>
     </section>
   );

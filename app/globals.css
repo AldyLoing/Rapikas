@@ -128,3 +128,22 @@ header nav{margin-left:auto}
 .barang>div>:first-child{grid-column:1/-1}
 }
 .rincian .isi2{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+/* saat mengubah di HP, formulir tampil lebih dulu daripada unggah gambar */
+.mengubah .unggah{order:1}
+.petunjuk{margin:-6px 0 12px}
+.kat{gap:6px}
+.kat summary{list-style:none;padding:6px 0;font-size:16px;font-weight:500}
+.kat summary::-webkit-details-marker{display:none}
+.kat summary>div>span::before{content:"›";display:inline-block;width:16px;font-weight:700;transition:transform .15s}
+.kat details[open] summary>div>span::before{transform:rotate(90deg)}
+.kat summary:hover b{text-decoration:underline}
+.kat .daftar{margin:6px 0 10px;padding-left:16px}
+.kat .daftar div{display:block}
+.kat b{flex:none}
+@media(max-width:600px){.kat summary .kecil{display:block;padding-left:16px}
+.daftar li{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+.daftar li>button{grid-area:2/3;justify-self:end}
+.daftar li>button:first-of-type{grid-area:2/2}
+.daftar li>.nota{grid-column:1/-1}
+.nota li{display:flex}
+}

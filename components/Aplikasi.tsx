@@ -9,6 +9,8 @@ import Riwayat from "./Riwayat";
 
 const TAB = { ringkasan: "Ringkasan", catat: "Catat", riwayat: "Riwayat" };
 type Tab = keyof typeof TAB;
+/** Bulan terakhir yang punya transaksi, supaya ringkasan tidak dibuka dalam keadaan kosong. */
+const bulanAwal = (d: Transaksi[]) => d.reduce((a, t) => (t.tanggal > a ? t.tanggal : a), "").slice(0, 7) || hariIni().slice(0, 7);
 type Toast = { teks: string; tombol?: string; aksi?: () => void };
 
 export default function Aplikasi() {
@@ -20,7 +22,7 @@ export default function Aplikasi() {
   const tampilkan = (t: Toast) => { clearTimeout(jam.current); setToast(t); jam.current = setTimeout(() => setToast(null), 7000); };
   const muat = useCallback(async () => {
     setGagal(false);
-    try { const d = await gudang.muat(); setBulan((b) => b || hariIni().slice(0, 7)); setData(d); } catch { setGagal(true); }
+    try { const d = await gudang.muat(); setBulan((b) => b || bulanAwal(d)); setData(d); } catch { setGagal(true); }
   }, []);
   useEffect(() => { muat(); }, [muat]);
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function Aplikasi() {
     return () => removeEventListener("hashchange", rute);
   }, []);
   const formBaru = (awal: Transaksi | null = null) => setForm((f) => ({ no: f.no + 1, awal }));
+  const mulaiUbah = (t: Transaksi) => { formBaru(t); location.hash = "catat"; };
   const belumTersimpan = () => tampilkan({ teks: "Belum tersimpan. Cek internet kamu, lalu coba lagi." });
 
   async function tulis(t: Transaksi) {
@@ -68,9 +71,9 @@ export default function Aplikasi() {
           : !data ? <p id="info" role="status">Memuat catatan…</p>
           : <>
             <p id="info" role="status">{info}</p>
-            {tab === "ringkasan" && <Ringkasan data={contoh ? dataContoh() : data} bulan={bulan} setBulan={setBulan} />}
+            {tab === "ringkasan" && <Ringkasan data={contoh ? dataContoh() : data} bulan={bulan} setBulan={setBulan} contoh={contoh ?? false} ubah={mulaiUbah} hapus={hapus} />}
             <div hidden={tab !== "catat"}><Catat key={form.no} data={data} awal={form.awal} simpan={simpan} kosongkan={() => formBaru()} buka={() => { location.hash = "catat"; }} /></div>
-            {tab === "riwayat" && <Riwayat data={data} ubah={(t) => { formBaru(t); location.hash = "catat"; }} hapus={hapus} />}
+            {tab === "riwayat" && <Riwayat data={data} ubah={mulaiUbah} hapus={hapus} />}
           </>}
       </main>
       {toast && <div id="toast" role="status"><span>{toast.teks}</span>{toast.tombol && <button onClick={() => { setToast(null); toast.aksi?.(); }}>{toast.tombol}</button>}</div>}
