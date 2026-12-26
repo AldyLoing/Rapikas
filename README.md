@@ -43,6 +43,7 @@ Setiap akun yang bisa masuk juga bisa memakai kunci ini. Matikan pendaftaran bar
 | `lib/kategori.ts` | Kata kunci untuk menebak kategori dari tempat dan barang |
 | `lib/struk.ts` | Aturan membaca struk belanja: tempat, barang, pajak, cara bayar, dan tebakan kategori |
 | `lib/mutasi.ts` | Aturan membaca mutasi rekening dari PDF. Diuji dengan format Danamon |
+| `lib/csv.ts` | Membaca CSV mutasi dari KlikBCA, termasuk yang berakhiran `.xls` |
 | `lib/pdf.ts` | Membuka PDF di browser, termasuk yang dikunci kata sandi |
 | `lib/ai.ts`, `app/api/baca/` | Pembaca AI untuk foto, dipanggil dari server |
 | `lib/foto.ts` | Membersihkan foto: memotong kertas, meratakan cahaya, meluruskan teks |

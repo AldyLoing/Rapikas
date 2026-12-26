@@ -1,11 +1,11 @@
-// Membaca tabel mutasi rekening dari teks PDF. Dibuat umum (tanggal, keterangan, debit, kredit, saldo) dan diuji dengan format Danamon.
+// Membaca tabel mutasi rekening dari teks PDF. CSV BCA ada di csv.ts. Dibuat umum (tanggal, keterangan, debit, kredit, saldo) dan diuji dengan format Danamon.
 import { tebakKategori, tebakMasuk } from "./kategori.ts";
 import { cariKembar } from "./ganda.ts";
 import { bankMutasi } from "./sumber.ts";
 import type { Transaksi } from "./transaksi.ts";
 
 export type BarisPdf = { y?: number; teks: string; kata: { x: number; x2: number; s: string }[] };
-export type Mutasi = { tanggal: string; jenis: "masuk" | "keluar" | "pindah"; masuk: boolean; jumlah: number; nama: string; kategori: string; referensi: string; asli: string };
+export type Mutasi = { tanggal: string; jenis: "masuk" | "keluar" | "pindah"; masuk: boolean; jumlah: number; nama: string; kategori: string; referensi: string; asli: string; berita?: string };
 export type HasilMutasi = { baris: Mutasi[]; cocok: boolean | null; lewatiValas: number; bank: string };
 
 const BULAN: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, agu: 8, ags: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, des: 12, dec: 12 };
@@ -29,11 +29,19 @@ const NAMA: [RegExp, string, string?][] = [
   [/biaya adm|admin(?:istration)? fee|^admin (?:rekening|kartu)/i, "Biaya admin", "Tagihan"],
   [/^kpn\b.*?\b(ori|sr|sbr|st)\d+/i, "Kupon obligasi"],
 ];
-const rapikanNama = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s&/(-])\p{L}/gu, (c) => c.toUpperCase()) : s);
+export const rapikanNama = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s&/(-])\p{L}/gu, (c) => c.toUpperCase()) : s);
 function kenaliNama(asli: string): [string, string | undefined] {
   for (const [pola, nama, kategori] of NAMA) if (pola.test(asli)) return [nama, kategori];
   const nama = asli.replace(/^QRIS\s*\d{6,}\s*/i, "").replace(/^POS\s+\d+\s+(?:POS\d+\s*)?/i, "").replace(/\b[A-Z]{0,4}\d{7,}[A-Z\d]*\b/g, " ").replace(/\s+/g, " ").replace(/^[\s\-/|:]+|[\s\-/|:]+$/g, "");
   return [rapikanNama(nama || asli).slice(0, 120), /pembayaran|payment|tagihan/i.test(asli) ? "Tagihan" : undefined];
+}
+
+/** Nama, jenis, dan kategori satu baris. `nama` dan `berita` diisi kalau berkasnya sudah memisahkannya. */
+export function kategoriMutasi(asli: string, masuk: boolean, namaJadi = "", berita = ""): Pick<Mutasi, "nama" | "jenis" | "kategori"> {
+  const [tebakan, kategori] = kenaliNama(asli), nama = namaJadi || tebakan;
+  if (/top\s?up\s.*(shopee|go\s?pay|ovo|dana|linkaja)/i.test(asli)) return { nama, jenis: "pindah", kategori: "Antar dompet" }; // isi saldo dompet sendiri bukan pengeluaran
+  if (masuk) return { nama, jenis: "masuk", kategori: tebakMasuk(berita || asli) ?? "Lainnya" };
+  return { nama, jenis: "keluar", kategori: (namaJadi ? undefined : kategori) ?? tebakKategori(`${nama} ${namaJadi ? berita : asli}`) ?? "Lainnya" };
 }
 
 export function bacaMutasi(halaman: BarisPdf[][]): HasilMutasi | null {
@@ -83,9 +91,9 @@ export function bacaMutasi(halaman: BarisPdf[][]): HasilMutasi | null {
   }
   if (!hasil.length) return null;
   for (const m of hasil) {
-    const [nama, kategori] = kenaliNama(m.asli.replace(/^(?:transfer|virtual account|e-?wallet|pembayaran qris|lainnya|biaya)\s+(?=\S)/i, "").replace(/^(?:[A-Z]{3,8}\s+)?-\s+/, "")); m.nama = nama;
-    if (/top\s?up\s.*(shopee|go\s?pay|ovo|dana|linkaja)/i.test(m.asli)) { m.jenis = "pindah"; m.kategori = "Antar dompet"; continue; } // isi saldo dompet sendiri bukan pengeluaran
-    m.kategori = m.jenis === "masuk" ? tebakMasuk(m.asli) ?? "Lainnya" : kategori ?? tebakKategori(`${nama} ${m.asli}`) ?? "Lainnya";
+    const bersih = m.asli.replace(/^(?:transfer|virtual account|e-?wallet|pembayaran qris|lainnya|biaya)\s+(?=\S)/i, "").replace(/^(?:[A-Z]{3,8}\s+)?-\s+/, "");
+    const [nama, kategori] = kenaliNama(bersih), h = kategoriMutasi(m.asli, m.masuk, nama, m.asli);
+    Object.assign(m, h, h.jenis === "keluar" && kategori && { kategori });
   }
   return { baris: hasil, cocok: dicek ? beda === 0 : null, lewatiValas, bank: bankMutasi(teks) };
 }

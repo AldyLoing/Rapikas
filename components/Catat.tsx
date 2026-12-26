@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { bacaDenganAi, bacaGambar, cekAi, GalatAi } from "@/lib/ocr";
+import { bacaCsv } from "@/lib/csv";
 import { bacaMutasi, type HasilMutasi } from "@/lib/mutasi";
 import type { Nominal } from "@/lib/parser";
 import { bukaPdf, PerluSandi, type IsiPdf } from "@/lib/pdf";
@@ -12,6 +13,8 @@ import TinjauMutasi from "./TinjauMutasi";
 import { buatId, formatTanggal, hariIni, KATEGORI, pilihKategori, rp, type Jenis, type Transaksi } from "@/lib/transaksi";
 
 type Props = { data: Transaksi[]; awal: Transaksi | null; simpan: (t: Transaksi) => Promise<boolean>; simpanBanyak: (t: Transaksi[]) => Promise<boolean>; kosongkan: () => void; buka: () => void };
+/** Berkas mutasi dari KlikBCA, bisa berakhiran .csv atau .xls. */
+const berkasCsv = (f: File) => /\.(csv|xlsx?)$/i.test(f.name) || f.type === "text/csv";
 const kosong = (): Transaksi => ({ id: "", jumlah: 0, jenis: "keluar", kategori: "Lainnya", tanggal: hariIni(), pihak: "", referensi: "", catatan: "", dibuat: "" });
 
 /** Formulir transaksi. Induknya mengganti `key` untuk mengosongkan atau membuka transaksi lain. */
@@ -31,11 +34,11 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
   const pilihAi = (v: boolean) => { setPakaiAi(v); try { localStorage.setItem("rapikas-ai", v ? "ya" : "tidak"); } catch { /* pilihan hanya berlaku sampai halaman ditutup */ } };
 
   async function baca(berkas: File, sandi?: string, ai = adaAi && pakaiAi) {
-    const no = ++giliran.current, masih = () => no === giliran.current, pdf = berkas.type === "application/pdf" || /\.pdf$/i.test(berkas.name);
+    const no = ++giliran.current, masih = () => no === giliran.current, pdf = berkas.type === "application/pdf" || /\.pdf$/i.test(berkas.name), csv = berkasCsv(berkas);
     const lapor = (s: string, maju: number) => { if (masih()) setStatus({ teks: s, maju }); };
     let isi: IsiPdf | null = null;
     setT(kosong()); setTebak(true); setCalon([]); setPesan(""); setBeda(""); setMentah(""); setMutasi(null); setKunci(null);
-    setGambar(pdf ? "" : URL.createObjectURL(berkas)); setFoto(pdf ? null : berkas); setOlehAi(false);
+    setGambar(pdf || csv ? "" : URL.createObjectURL(berkas)); setFoto(pdf || csv ? null : berkas); setOlehAi(false);
     const isiDari = (d: Dokumen, teks: string[]) => {
       setT({ ...kosong(), jumlah: d.jumlah ?? 0, jenis: d.jenis, tanggal: d.tanggal ?? "", pihak: d.pihak?.slice(0, 120) ?? "", referensi: d.referensi?.slice(0, 80) ?? "", kategori: pilihKategori(dataKini.current, d.jenis, d.pihak ?? "", d.rincian?.barang, d.kategori), ...(d.rincian && { rincian: d.rincian }), sumber: d.sumber || sumberKartu(dataKini.current, d.rincian?.kartu) });
       if (!d.jumlah) {
@@ -51,6 +54,13 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
       setStatus({ teks: "Selesai. Cocokin sama gambarnya, terus simpan.", maju: 1 });
     };
     try {
+      if (csv) {
+        const hasil = bacaCsv(await berkas.text());
+        if (!masih()) return;
+        if (!hasil) throw new GalatAi("Isi file ini belum dikenali. Yang bisa dibaca: CSV mutasi dari KlikBCA, atau PDF mutasi dari bank lain.");
+        setMutasi({ hasil, nama: `${hasil.bank} ${formatTanggal(hasil.baris[0].tanggal, { month: "short", year: "numeric" })}` }); setStatus({ teks: "", maju: 0 });
+        return;
+      }
       if (ai && !pdf) {
         lapor("AI sedang membaca fotonya…", 0.5);
         const d = await bacaDenganAi(berkas);
@@ -75,12 +85,12 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
       if (!masih()) return;
       if (e instanceof GalatAi) setStatus({ teks: e.message, maju: 0 });
       else if (e instanceof PerluSandi) { setKunci({ berkas, salah: e.salah }); setStatus({ teks: "", maju: 0 }); }
-      else setStatus({ teks: `${pdf ? "PDF" : "Gambar"}-nya gagal dibaca. Coba file lain, atau isi manual.`, maju: 0 });
+      else setStatus({ teks: `${pdf ? "PDF" : csv ? "File" : "Gambar"}-nya gagal dibaca. Coba file lain, atau isi manual.`, maju: 0 });
     } finally { isi?.tutup(); }
   }
 
   // Gambar bisa ditempel atau dijatuhkan dari bagian mana pun
-  const terima = (daftar?: FileList | null) => { const f = [...(daftar ?? [])].find((x) => x.type.startsWith("image/") || x.type === "application/pdf" || /\.pdf$/i.test(x.name)); if (f) { buka(); baca(f); } };
+  const terima = (daftar?: FileList | null) => { const f = [...(daftar ?? [])].find((x) => x.type.startsWith("image/") || x.type === "application/pdf" || /\.pdf$/i.test(x.name) || berkasCsv(x)); if (f) { buka(); baca(f); } };
   const terimaKini = useRef(terima);
   useEffect(() => { terimaKini.current = terima; });
   useEffect(() => {
@@ -150,9 +160,9 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
       </form>
       <div className="panel unggah">
         <h2>Mager ngetik? Upload aja</h2>
-        <p className="kecil">Foto struk, pilih screenshot bukti transfer, atau upload PDF mutasi rekening. {adaAi && pakaiAi ? "PDF tetap dibaca di perangkat kamu." : "Filenya dibaca di perangkat kamu dan nggak ikut disimpan."} Cek dulu sebelum simpan, ya.</p>
+        <p className="kecil">Foto struk, pilih screenshot bukti transfer, atau upload mutasi rekening (PDF, atau CSV dari BCA). {adaAi && pakaiAi ? "Mutasi tetap dibaca di perangkat kamu." : "Filenya dibaca di perangkat kamu dan nggak ikut disimpan."} Cek dulu sebelum simpan, ya.</p>
         {adaAi && <label className="pakai-ai"><input id="pakai-ai" type="checkbox" checked={pakaiAi} onChange={(e) => pilihAi(e.target.checked)} /><span>Baca foto pakai AI<span className="kecil">Bisa tulisan tangan dan lebih teliti. Fotonya dikirim ke layanan AI (Claude) lewat server Rapikas.</span></span></label>}
-        <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar atau PDF<input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
+        <div className="aksi"><label className="pilih kamera">Foto struk<input id="kamera" type="file" accept="image/*" capture="environment" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label><label className="pilih">Pilih gambar atau file<input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/csv,application/vnd.ms-excel,.csv,.xls" onChange={(e) => { terima(e.target.files); e.target.value = ""; }} /></label></div>
         {kunci && (
           <form className="kunci-pdf" onSubmit={(e) => { e.preventDefault(); baca(kunci.berkas, String(new FormData(e.currentTarget).get("sandi-pdf"))); }}>
             <p role="alert" className="tebal">{kunci.salah ? "Kata sandinya salah. Coba lagi." : "PDF ini dikunci. Masukkan kata sandinya; hanya dipakai di perangkat ini."}</p>
@@ -162,7 +172,7 @@ export default function Catat({ data, awal, simpan, simpanBanyak, kosongkan, buk
         )}
         <div><div id="status" role="status">{status.teks}</div>{status.teks && <progress max={1} value={status.maju} aria-label="Kemajuan" />}</div>
         {adaAi && foto && !olehAi && status.maju === 1 && <div><button type="button" onClick={() => baca(foto, undefined, true)}>Kurang pas? Baca pakai AI</button><p className="kecil">Fotonya akan dikirim ke layanan AI (Claude).</p></div>}
-        <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh gambar atau PDF di sini"}</div>
+        <div id="foto" className={tarik ? "tarik" : ""}>{gambar ? <img src={gambar} alt="Bukti transfer pilihan kamu" /> : "Taruh gambar atau file mutasi di sini"}</div>
         {mentah && <details><summary>Teks mentah dari OCR</summary><pre>{mentah}</pre></details>}
       </div>
     </section>
